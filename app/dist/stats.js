@@ -1,0 +1,206 @@
+// Jacks-Omnireader: reading-time tracker and the Stats page.
+// Time only counts while a chapter is open, the tab is visible and you have
+// touched, scrolled or pressed a key in the last 3 minutes (autoscroll counts).
+(() => {
+  const IDLE_MS = 3 * 60_000;
+  let lastActive = Date.now(), lastTick = Date.now(), pending = 0, pendingTitle = null, pendingName = '';
+  for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'scroll', 'touchstart'])
+    addEventListener(type, () => { lastActive = Date.now(); }, { capture: true, passive: true });
+
+  const readingTitle = () => {
+    const match = location.pathname.match(/^\/read\/([^/]+)\//);
+    return match ? decodeURIComponent(match[1]) : null;
+  };
+  function flush(keepalive = false) {
+    if (!pendingTitle || pending < 1) { pending = 0; return; }
+    const now = new Date();
+    const body = { titleId: pendingTitle, name: pendingName || undefined, day: today(now), hour: now.getHours(), seconds: Math.min(180, Math.round(pending)) };
+    pending = 0;
+    fetch('/api/stats/heartbeat', { method: 'POST', keepalive, headers: { 'X-OmniReader': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+  }
+  function tick() {
+    const now = Date.now(), elapsed = (now - lastTick) / 1000;
+    lastTick = now;
+    const title = readingTitle();
+    if (title !== pendingTitle) { flush(); pendingTitle = title; }
+    if (!title || document.visibilityState !== 'visible' || now - lastActive > IDLE_MS || elapsed > 30) return;
+    pending += elapsed;
+    pendingName = document.querySelector('.reader-heading > span')?.textContent?.trim() || pendingName;
+    if (pending >= 60) flush();
+  }
+  setInterval(tick, 5000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { tick(); flush(true); } else { lastTick = Date.now(); } });
+  addEventListener('pagehide', () => { tick(); flush(true); });
+
+  const today = d => (window.omViews?.today || (x => x.toISOString().slice(0, 10)))(d);
+
+  // ---------- Stats page ----------
+  const css = document.createElement('style');
+  css.textContent = `
+    .om-st h1{font-size:28px;margin:4px 0 6px}
+    .om-st .sub{color:var(--muted);font-size:13px;margin:0 0 22px}
+    .om-st .who{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+    .om-st .who img{width:44px;height:44px;border-radius:50%;object-fit:cover}
+    .om-st .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-bottom:26px}
+    .om-st .tile{padding:16px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+    .om-st .tile b{display:block;font-size:24px;margin:6px 0 2px;color:var(--text)}
+    .om-st .tile span,.om-st .tile small{color:var(--muted);font-size:12px}
+    .om-st .tile small{display:block;margin-top:2px}
+    .om-st section{margin:0 0 30px}
+    .om-st h2{font-size:17px;margin:0 0 12px;display:flex;align-items:center;gap:10px}
+    .om-st .card{padding:16px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+    .om-st .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+    .om-st .bars{display:flex;align-items:flex-end;gap:3px;height:140px}
+    .om-st .bars div{flex:1;min-width:2px;background:var(--accent);border-radius:3px 3px 0 0;opacity:.85;position:relative}
+    .om-st .bars div:hover{opacity:1;outline:1px solid var(--text)}
+    .om-st .bars div.zero{background:var(--border);height:2px!important;opacity:.6}
+    .om-st .axis{display:flex;justify-content:space-between;color:var(--subtle);font-size:11px;margin-top:6px}
+    .om-st .heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,1fr);gap:3px;overflow-x:auto;padding-bottom:4px}
+    .om-st .heat i{width:12px;height:12px;border-radius:3px;background:var(--surface-raised);display:block}
+    .om-st .rows .row{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:13px}
+    .om-st .rows .row .lbl{width:90px;color:var(--muted);text-transform:capitalize;flex:none}
+    .om-st .rows .row .track{flex:1;height:8px;background:var(--surface-raised);border-radius:99px;overflow:hidden}
+    .om-st .rows .row .track i{display:block;height:100%;background:var(--accent)}
+    .om-st .rows .row .n{width:64px;text-align:right;color:var(--muted);flex:none}
+    .om-st .top{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+    .om-st .top a{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:inherit;text-decoration:none}
+    .om-st .top a:hover{border-color:var(--accent)}
+    .om-st .top img,.om-st .top .ph{width:46px;height:66px;border-radius:6px;object-fit:cover;background:var(--surface-raised);flex:none}
+    .om-st .top b{display:block;font-size:14px;margin-bottom:4px}
+    .om-st .top small{color:var(--muted);font-size:12px}
+    .om-st .rank{color:var(--subtle);font-weight:700;width:18px;text-align:center;flex:none}
+    .om-st .seg{display:inline-flex;gap:2px;margin-left:auto;padding:3px;border:1px solid var(--border);border-radius:99px}
+    .om-st .seg button{border:0;background:none;color:var(--muted);font:inherit;font-size:12px;padding:4px 10px;border-radius:99px;cursor:pointer}
+    .om-st .seg button.on{background:var(--accent-soft);color:var(--accent)}
+    .om-st .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+    .om-st .chips span{padding:4px 10px;border-radius:99px;background:var(--surface-raised);font-size:12px;color:var(--muted)}
+    .om-st .note{color:var(--subtle);font-size:12px;margin-top:8px}
+    .om-st .err{color:var(--danger)}
+  `;
+  document.head.appendChild(css);
+
+  const time = seconds => {
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return `${minutes}m`;
+    const h = Math.floor(minutes / 60);
+    return h >= 100 ? `${h.toLocaleString('en-GB')}h` : `${h}h ${minutes % 60}m`;
+  };
+  const step = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+  const short = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const num = n => Number(n || 0).toLocaleString('en-GB');
+
+  async function mount(host) {
+    const esc = window.omViews.esc;
+    host.innerHTML = '<div class="om-st"><span class="eyebrow">YOUR PROFILE</span><h1>Stats</h1><p class="sub">Loading…</p></div>';
+    const root = host.firstChild;
+    let stats;
+    try {
+      const date = new Date();
+      stats = await window.omViews.api(`/api/stats?today=${today(date)}&offset=${-date.getTimezoneOffset()}`);
+    } catch (error) { root.querySelector('.sub').innerHTML = `<span class="err">${esc(error.message)}</span>`; return; }
+    if (!root.isConnected) return;
+    const r = stats.reading, byDay = new Map(stats.days.map(d => [d.day, d]));
+    const since = stats.trackingSince ? `Reading time tracked since ${short(stats.trackingSince)}.` : 'Reading time starts counting the next time you open a chapter.';
+    root.innerHTML = `
+      <span class="eyebrow">YOUR PROFILE</span>
+      <div class="who" data-who><h1>Stats</h1></div>
+      <p class="sub">Local library · ${since} Chapter counts include everything you've read in OmniReader.</p>
+      <div class="tiles">
+        <div class="tile"><span>Today</span><b>${time(r.seconds.today)}</b><small>${num(r.chapters.today)} chapters</small></div>
+        <div class="tile"><span>Last 7 days</span><b>${time(r.seconds.week)}</b><small>${num(r.chapters.week)} chapters</small></div>
+        <div class="tile"><span>This month</span><b>${time(r.seconds.month)}</b><small>${num(r.chapters.month)} chapters</small></div>
+        <div class="tile"><span>All time reading</span><b>${time(r.seconds.all)}</b><small>${r.estimatedEarlierSeconds ? `+ about ${time(r.estimatedEarlierSeconds)} before tracking` : 'tracked'}</small></div>
+        <div class="tile"><span>Chapters read</span><b>${num(r.chapters.all)}</b><small>${num(r.chapters.completed)} finished · ${num(r.series)} series</small></div>
+        <div class="tile"><span>Streak</span><b>${stats.streak.current} day${stats.streak.current === 1 ? '' : 's'}</b><small>Best: ${stats.streak.longest} days</small></div>
+        <div class="tile"><span>Anime watched</span><b>${num(stats.anime.episodes)} eps</b><small>about ${time(stats.anime.minutes * 60)} · ${num(stats.anime.titles)} shows</small></div>
+      </div>
+      <section><h2>Last 30 days <div class="seg" data-metric><button data-m="seconds" class="on">Time</button><button data-m="chapters">Chapters</button><button data-m="episodes">Episodes</button></div></h2>
+        <div class="card"><div class="bars" data-bars></div><div class="axis"><span>${short(step(stats.today, -29))}</span><span>${short(step(stats.today, -15))}</span><span>Today</span></div></div></section>
+      <section><h2>Activity this year</h2><div class="card"><div class="heat" data-heat></div><p class="note">Each square is a day: darker means more reading or watching.</p></div></section>
+      <div class="two">
+        <section><h2>When you read</h2><div class="card"><div class="bars" data-hours style="height:110px"></div><div class="axis"><span>12am</span><span>6am</span><span>12pm</span><span>6pm</span><span>11pm</span></div></div></section>
+        <section><h2>What you read</h2><div class="card rows" data-formats></div></section>
+      </div>
+      <section><h2>Top series</h2><div class="top" data-top></div></section>
+      <section data-anime-top hidden><h2>Top anime</h2><div class="top" data-atop></div></section>
+      <section data-anilist hidden></section>`;
+
+    const bars = root.querySelector('[data-bars]');
+    const drawBars = metric => {
+      const values = Array.from({ length: 30 }, (_, i) => { const d = step(stats.today, i - 29); return { d, v: byDay.get(d)?.[metric] || 0 }; });
+      const max = Math.max(1, ...values.map(x => x.v));
+      const label = v => metric === 'seconds' ? time(v) : `${v} ${metric}`;
+      bars.innerHTML = values.map(({ d, v }) => `<div class="${v ? '' : 'zero'}" style="height:${Math.max(3, (v / max) * 100)}%" title="${short(d)}: ${label(v)}"></div>`).join('');
+    };
+    drawBars('seconds');
+    root.querySelector('[data-metric]').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      for (const x of b.parentElement.children) x.classList.toggle('on', x === b);
+      drawBars(b.dataset.m);
+    });
+
+    // Year heatmap, weeks as columns starting on Monday.
+    const heat = root.querySelector('[data-heat]');
+    let start = step(stats.today, -364);
+    while (new Date(start + 'T12:00:00Z').getUTCDay() !== 1) start = step(start, -1);
+    const score = d => { const v = byDay.get(d); return v ? v.seconds / 60 + v.chapters * 4 + v.watchMinutes : 0; };
+    const cells = [];
+    for (let d = start; d <= stats.today; d = step(d, 1)) cells.push(d);
+    const top = Math.max(1, ...cells.map(score));
+    heat.innerHTML = cells.map(d => {
+      const s = score(d), v = byDay.get(d);
+      const level = s ? 0.25 + 0.75 * Math.min(1, s / top) : 0;
+      const tip = `${short(d)}: ${v ? `${time(v.seconds)}, ${v.chapters} chapters${v.episodes ? `, ${v.episodes} episodes` : ''}` : 'nothing'}`;
+      return `<i title="${tip}" style="${level ? `background:var(--accent);opacity:${level.toFixed(2)}` : ''}"></i>`;
+    }).join('');
+    heat.scrollLeft = heat.scrollWidth;
+
+    const hours = r.hours, maxHour = Math.max(1, ...hours);
+    root.querySelector('[data-hours]').innerHTML = hours.map((v, h) => `<div class="${v ? '' : 'zero'}" style="height:${Math.max(3, v / maxHour * 100)}%" title="${String(h).padStart(2, '0')}:00 — ${time(v)}"></div>`).join('');
+    if (!hours.some(Boolean)) root.querySelector('[data-hours]').insertAdjacentHTML('afterend', '<p class="note">Fills in as reading time is tracked.</p>');
+
+    const formats = Object.entries(r.formats).sort((a, b) => b[1] - a[1]);
+    const totalChapters = Math.max(1, formats.reduce((t, [, v]) => t + v, 0));
+    root.querySelector('[data-formats]').innerHTML = formats.length ? formats.map(([f, v]) => `<div class="row"><span class="lbl">${esc(f === 'other' ? 'Other' : f)}</span>
+      <span class="track"><i style="width:${(v / totalChapters * 100).toFixed(1)}%"></i></span><span class="n">${num(v)} ch</span></div>`).join('') : '<p class="note">No chapters yet.</p>';
+
+    const cover = url => url ? `<img src="${esc(url)}" alt="" loading="lazy">` : '<span class="ph"></span>';
+    root.querySelector('[data-top]').innerHTML = stats.top.length ? stats.top.map((t, i) => `<a href="/title/${encodeURIComponent(t.id)}" data-link>
+      <span class="rank">${i + 1}</span>${cover(t.coverUrl)}<span><b>${esc(t.name)}</b><small>${t.seconds ? time(t.seconds) + ' · ' : ''}${num(t.chapters)} chapters${t.last ? ' · last ' + short(t.last) : ''}</small></span></a>`).join('')
+      : '<p class="note">Read a chapter and it will show up here.</p>';
+    if (stats.anime.top.length) {
+      root.querySelector('[data-anime-top]').hidden = false;
+      root.querySelector('[data-atop]').innerHTML = stats.anime.top.map((t, i) => `<a href="/#/anime/${t.mediaId}" data-link><span class="rank">${i + 1}</span>${cover(t.coverUrl)}
+        <span><b>${esc(t.title)}</b><small>${t.progress}${t.episodes ? '/' + t.episodes : ''} episodes · about ${time(t.minutes * 60)}</small></span></a>`).join('');
+    }
+    root.addEventListener('click', e => {
+      const a = e.target.closest('a[data-link]');
+      if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault(); window.omViews.go(a.getAttribute('href'));
+    });
+
+    // Lifetime numbers from AniList, when this browser is connected.
+    try {
+      const status = await window.omViews.api('/api/anilist/status');
+      if (!status.connected || !root.isConnected) return;
+      const v = await window.omViews.api('/api/anilist/viewer-stats');
+      const a = v.statistics?.anime || {}, m = v.statistics?.manga || {};
+      const who = root.querySelector('[data-who]');
+      who.innerHTML = `${v.avatar?.large ? `<img src="${esc(v.avatar.large)}" alt="">` : ''}<div><h1>Stats</h1></div>`;
+      const box = root.querySelector('[data-anilist]');
+      box.hidden = false;
+      box.innerHTML = `<h2>All-time on AniList · <a href="${esc(v.siteUrl)}" target="_blank" rel="noopener" style="color:var(--accent);font-size:14px">${esc(v.name)} ↗</a></h2>
+        <div class="tiles">
+          <div class="tile"><span>Anime</span><b>${num(a.count)}</b><small>${num(a.episodesWatched)} episodes</small></div>
+          <div class="tile"><span>Time watching</span><b>${(a.minutesWatched / 1440 || 0).toFixed(1)} days</b><small>${a.meanScore ? 'Mean score ' + a.meanScore : ''}</small></div>
+          <div class="tile"><span>Manga</span><b>${num(m.count)}</b><small>${num(m.chaptersRead)} chapters</small></div>
+          <div class="tile"><span>Manga mean score</span><b>${m.meanScore || '—'}</b><small>${num(m.volumesRead)} volumes</small></div>
+        </div>
+        <div class="two"><div class="card"><b>Top anime genres</b><div class="chips">${(a.genres || []).map(g => `<span>${esc(g.genre)} · ${g.count}</span>`).join('')}</div></div>
+        <div class="card"><b>Top manga genres</b><div class="chips">${(m.genres || []).map(g => `<span>${esc(g.genre)} · ${g.count}</span>`).join('')}</div></div></div>`;
+    } catch { /* AniList is optional */ }
+  }
+
+  const register = () => window.omViews.register({ id: 'stats', prefix: '/stats', title: 'Stats', mount });
+  if (window.omViews) register(); else addEventListener('DOMContentLoaded', register);
+})();
