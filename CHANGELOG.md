@@ -92,3 +92,13 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 - Reading time counts while a chapter is open, the window is visible and you've been active in the last 3 minutes. Autoscroll counts as active.
 - Chapter counts come from the existing reading history, so they go back to the start. Time before tracking began is estimated and labelled as an estimate.
 - With AniList connected, it also shows your lifetime AniList stats and top genres.
+
+## Updates, AniList and backups
+- **Updates:** every 3 hours, each series in your library is checked for new chapters. New ones go on the Updates tab (with a badge) and a New chapters row on Home. Desktop alerts are optional. The first check of a series just records what's already out.
+- **AniList, shared:** the connection now belongs to your profile instead of one browser, so reading on your phone or laptop also syncs.
+- **AniList, automatic:** unlinked series link themselves when exactly one AniList entry matches the title. Sync is on by default for new connections, and it never lowers your AniList count.
+- **Continue from AniList:** a Home row for manga you're reading on AniList that OmniReader doesn't have yet. Opening one links it to that exact AniList entry.
+- **Anime hand-off:** a finished show's page offers its source manga. First TV seasons also get a rough guide to where the season ends.
+- **Music:** the mini player shows the Spotify song (album art, title, artist) when Spotify is playing, and the YouTube video when YouTube is.
+- **Goals:** minutes a day, chapters a week or month, and episodes a week, with progress bars on Stats.
+- **Backups:** the library database is backed up daily into data/backups (the newest 14 are kept), optionally also to a folder such as OneDrive. Find this at the bottom of Stats.

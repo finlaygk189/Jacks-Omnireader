@@ -18,6 +18,9 @@ This copy has its own fixes and features and **does not receive upstream updates
 | Search | Searching a title lists the series itself first, then its other editions, then spin-offs. Unrelated results are dropped when there are plenty of real matches. |
 | Anime tab | Browse and search anime (AniList data), see where each show streams officially with your services first, play free full episodes from official YouTube channels, and track episodes. Syncs with your AniList anime list when AniList is connected. |
 | Stats tab | Reading time, chapters, streaks, top series, when you read, and anime watched. Shows your lifetime AniList numbers when connected. |
+| Updates | Checks your library for new chapters every 3 hours. Updates tab with an unread badge, optional desktop alerts, and a New chapters row on Home. |
+| AniList | One connection shared by every device. Series link to AniList automatically, and reading updates your chapter count (never lowering it). Home shows a Continue from AniList row for manga you're reading on AniList but haven't opened here. |
+| Goals and backups | Reading goals on the Stats tab. Daily backups of your library database, optionally copied to a second folder such as OneDrive. |
 | Ultrawide screens | From 2300px wide, pages use the full width and cover grids fit as many normal-sized cards as the row allows. |
 | Updates | Upstream application update checks and installs are disabled, and the Settings panel for them is removed. Comic-source and LNReader plugin updates still run. |
 
@@ -39,7 +42,7 @@ Your library, progress, downloads and keys live in `data/`, which git ignores. N
 1. In OmniReader go to **Settings → AniList** and follow the one-time setup: create an app in AniList's developer settings, using the redirect URL shown, and paste its Client ID.
 2. Press **Connect** and approve on AniList.
 
-The connection belongs to that browser (or installed app window), so connect in the one you use. The sign-in stays on your PC: OmniReader's server talks to AniList for you.
+Connect once, on the PC. The connection is shared by your phone and laptop through Phone Access. The sign-in stays on your PC: OmniReader's server talks to AniList for you.
 
 ## Notes
 
