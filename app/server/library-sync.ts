@@ -72,6 +72,11 @@ export function librarySync(db: DB, deps: Deps) {
         summary.linked++;
       }
       const entry = byMedia.get(mediaId);
+      // Sources often don't say manga/manhwa/novel; AniList does.
+      if (entry && (!title.format || title.format === 'unknown')) {
+        title.format = formatOf(entry.media);
+        db.prepare('UPDATE library SET title_json=? WHERE id=?').run(JSON.stringify(title), row.id);
+      }
       const status = entry && STATUS[entry.status];
       if (status && status !== row.status && (entry.updatedAt || 0) * 1000 > Date.parse(row.updated_at || '0')) {
         db.prepare('UPDATE library SET status=?,updated_at=? WHERE id=?').run(status, new Date((entry.updatedAt || 0) * 1000).toISOString(), row.id);
@@ -102,7 +107,7 @@ export function librarySync(db: DB, deps: Deps) {
         summary.unmatched++; continue;
       }
       try {
-        deps.add(uid, title, STATUS[entry.status] || 'planned');
+        deps.add(uid, !title.format || title.format === 'unknown' ? { ...title, format: formatOf(entry.media) } : title, STATUS[entry.status] || 'planned');
         deps.tracking.link(uid, title.id, mediaId);
         db.prepare('INSERT OR IGNORE INTO jacks_al_imported VALUES(?,?,?,?)').run(uid, mediaId, title.id, new Date().toISOString());
         db.prepare('DELETE FROM jacks_al_unmatched WHERE user_id=? AND media_id=?').run(uid, mediaId);

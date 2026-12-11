@@ -811,7 +811,11 @@ export function createApp(options: AppOptions = {}) {
     if (!provider) throw new HttpError(404, 'Source not found.');
     const detail=await provider.detail(sourceId,queryString(req,'language')||readProviders(req.user!.id).find(p=>p.id===providerId)?.language,
       { refresh: queryString(req, 'refresh') === '1', background: queryString(req, 'background') === '1' });
-    db.prepare('UPDATE library SET title_json=? WHERE user_id=? AND title_id=?').run(JSON.stringify(detail.title),req.user!.id,id);
+    // Jacks-Omnireader: keep a known format (e.g. from AniList) when the source doesn't say.
+    const saved=db.prepare('SELECT title_json FROM library WHERE user_id=? AND title_id=?').get(req.user!.id,id);
+    const known=saved?parseJSON<Title>(saved.title_json,{} as Title).format:undefined;
+    const stored=detail.title.format==='unknown'&&known&&known!=='unknown'?{...detail.title,format:known}:detail.title;
+    db.prepare('UPDATE library SET title_json=? WHERE user_id=? AND title_id=?').run(JSON.stringify(stored),req.user!.id,id);
     for(const chapter of detail.chapters)rememberChapter(chapter);
     res.json(detail);
   });
