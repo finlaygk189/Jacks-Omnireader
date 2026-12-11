@@ -30,7 +30,7 @@
 
   /* ---------- state ---------- */
   const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
-  let cfg = load(KEY, { provider: 'spotify', clientId: '', enabled: true, auto: true, autoPick: true, deviceId: '', titles: {} });
+  let cfg = load(KEY, { provider: 'spotify', clientId: '', enabled: true, auto: true, autoPick: true, deviceId: '', volume: 60, titles: {} });
   // Older settings kept one Spotify soundtrack directly on each title.
   for (const t of Object.values(cfg.titles)) if (t.source && !t.spotify) { t.spotify = { source: t.source, tracks: t.tracks }; delete t.source; delete t.tracks; }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* storage unavailable */ } };
@@ -108,7 +108,7 @@
   const guessMood = name => MOODS.find(m => GUESS[m].test(name)) || 'any';
   function sourceLink(p, src, videoId) {
     if (!src) return '';
-    if (p === 'spotify') return `https://open.spotify.com/${src.type}/${src.id}`;
+    if (p === 'spotify') return src.type === 'search' ? `https://open.spotify.com/search/${encodeURIComponent(src.id)}` : `https://open.spotify.com/${src.type}/${src.id}`;
     if (src.type === 'search') return videoId ? `https://www.youtube.com/watch?v=${videoId}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(src.id)}`;
     if (src.type === 'playlist') return videoId ? `https://www.youtube.com/watch?v=${videoId}&list=${src.id}` : `https://www.youtube.com/playlist?list=${src.id}`;
     return `https://www.youtube.com/watch?v=${src.id}`;
@@ -218,6 +218,26 @@
     // Ties go to the search engine's own order (more relevant first).
     return [...seen.values()].sort((a, b) => b.score - a.score || a.rank - b.rank);
   }
+  // No soundtrack album: gather individual matching songs from Spotify instead.
+  async function spotifyTracks(titles) {
+    const names = titles.map(norm).filter(n => n.length >= 3);
+    const found = new Map();
+    const qs = [...new Set([`${titles[0]} OST`, `${titles[0]} soundtrack`, `${titles[0]} anime`, ...titles.slice(1, 3).map(t => `${t} OST`)])];
+    for (const q of qs) for (const offset of [0, 10]) {
+      try {
+        const j = await api(`/search?${new URLSearchParams({ q, type: 'track', limit: '10', offset: String(offset) })}`);
+        for (const t of j.tracks?.items || []) {
+          if (!t?.uri || found.has(t.uri)) continue;
+          const where = `${t.name} ${t.album?.name || ''}`;
+          const by = (t.artists || []).map(a => a.name).join(', ');
+          const related = names.some(n => norm(where).includes(n));
+          if (!related || COVER.test(where) || COVER.test(by) || NOT_MUSIC.test(where)) continue;
+          found.set(t.uri, { uri: t.uri, name: t.name, album: t.album?.name || '' });
+        }
+      } catch { /* next query */ }
+    }
+    return [...found.values()];
+  }
   async function autoPick(force = false) {
     const id = st.titleId, p = provider();
     if (!id || (p === 'spotify' && !signedIn())) return;
@@ -244,6 +264,23 @@
         st.lastPage = null;
         return;
       } catch { /* e.g. an empty YouTube playlist: try the next one */ }
+    }
+    if (p === 'spotify') {
+      setStatus('No soundtrack album found on Spotify; collecting matching songs one by one…');
+      const songs = await spotifyTracks(titles);
+      if (st.titleId !== id || provider() !== p) return;
+      if (songs.length >= 3) {
+        const rec = titleRec(), old = rec.spotify?.tracks || [];
+        rec.spotify = {
+          source: { type: 'search', id: `${titles[0]} soundtrack`, name: `Songs matching "${titles[0]}"`, by: `${songs.length} tracks from ${new Set(songs.map(x => x.album)).size} albums` },
+          tracks: songs.map(t => ({ uri: t.uri, name: t.album ? `${t.name} (${t.album})` : t.name, mood: old.find(o => o.uri === t.uri)?.mood || guessMood(t.name) })),
+        };
+        save();
+        setStatus(`No soundtrack album on Spotify, so playing ${songs.length} matching songs one by one.`);
+        if (st.playingMood || (cfg.enabled && !st.manual && !cfg.auto)) playMood(st.mood || 'calm');
+        st.lastPage = null;
+        return;
+      }
     }
     st.results = list.slice(0, 6);
     st.resultsNote = list.length ? 'Closest matches (score out of 7; 5+ is picked automatically):' : '';
@@ -278,7 +315,7 @@
         events: {
           onReady: () => resolve(p),
           onError: () => { /* handled by ytCheck, which also counts failures */ },
-          onStateChange: e => { if (e.data === 0) ytLoad(ytPos + 1); updateNow(); },
+          onStateChange: e => { if (e.data === 0) ytLoad(ytPos + 1); if (e.data === 1) { heard(ytIds[ytPos]); try { yt.setVolume(cfg.volume ?? 60); } catch { /* ignore */ } } updateNow(); },
         },
       });
     });
@@ -306,7 +343,8 @@
     if (state === 1 || state === 2 || state === 3) { ytSkipped = 0; ytStuckSince = Date.now(); return; }
     if (state === 0) { ytLoad(ytPos + 1); return; }               // finished: next track
     if (err === 'auth') ytAuth = true;
-    if (!err && Date.now() - ytStuckSince < 6000) { if (state === 5) try { yt.playVideo(); } catch { /* ignore */ } return; }
+    // Allow time for slow starts and (without Premium) pre-roll ads before skipping.
+    if (!err && Date.now() - ytStuckSince < 12000) { if (state === 5) try { yt.playVideo(); } catch { /* ignore */ } return; }
     if (++ytSkipped < ytIds.length) { ytLoad(ytPos + 1); return; }
     // Nothing in this mood would play: widen to the whole soundtrack once before giving up.
     const all = (titleCfg()?.tracks || []).map(t => t.uri).filter(u => !ytIds.includes(u));
@@ -328,44 +366,106 @@
   async function spotifyFade(dev, target) {
     if (!dev?.supports_volume) return;
     const from = dev.volume_percent ?? target;
+    if (from === target) return;
     for (let i = 1; i <= 4; i++) {
       try { await api(`/me/player/volume?volume_percent=${Math.round(from + (target - from) * i / 4)}&device_id=${dev.id}`, { method: 'PUT' }); } catch { return; }
       await sleep(220);
     }
   }
+  // Moods that sit well next to each other, used to pad out a mood with few tracks.
+  const NEAR = { calm: ['romantic', 'comedy'], comedy: ['calm'], romantic: ['calm', 'sad'], tense: ['sad'], sad: ['romantic', 'calm'] };
+  const MIN_POOL = 6;
+  const recent = [];   // recently played track ids, played last when a mood comes round again
+  function moodQueue(mood) {
+    const tracks = (titleCfg()?.tracks || []).filter(x => !x.uri.startsWith('list:'));
+    const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+    const take = list => shuffle(list.filter(x => !pool.includes(x)));
+    let pool = [];
+    pool.push(...take(tracks.filter(x => x.mood === mood)));
+    if (pool.length < MIN_POOL) pool.push(...take(tracks.filter(x => x.mood === 'any')));
+    for (const m of NEAR[mood] || []) if (pool.length < MIN_POOL) pool.push(...take(tracks.filter(x => x.mood === m)));
+    if (pool.length < MIN_POOL) pool.push(...take(tracks));
+    const ids = pool.map(x => x.uri);
+    // Fresh tracks first; anything heard recently goes to the back of the queue.
+    return [...ids.filter(i => !recent.includes(i)), ...ids.filter(i => recent.includes(i))];
+  }
+  function heard(id) {
+    if (!id) return;
+    const i = recent.indexOf(id); if (i >= 0) recent.splice(i, 1);
+    recent.push(id); if (recent.length > 30) recent.shift();
+  }
   async function playMood(mood) {
     const t = titleCfg(), p = provider();
     if (!cfg.enabled || !t?.tracks?.length) return;
-    let pool = t.tracks.filter(x => x.mood === mood);
-    if (!pool.length) pool = t.tracks.filter(x => x.mood === 'any');
-    if (!pool.length) pool = t.tracks;
-    const ids = pool.map(x => x.uri).sort(() => Math.random() - 0.5);
+    const ids = moodQueue(mood);
+    if (!ids.length) return;
     if (st.playingProvider && st.playingProvider !== p) await stopMusic();
+    const vol = cfg.volume ?? 60;
     try {
       if (p === 'spotify') {
         const dev = await pickDevice();
         if (!dev) { setStatus('Open Spotify on your PC or phone, then press ↻.'); return; }
-        const vol = dev.volume_percent;
-        if (st.playingMood && dev.is_active) await spotifyFade(dev, Math.max(0, Math.round((vol ?? 60) * 0.25)));
+        if (st.playingMood && dev.is_active) await spotifyFade(dev, Math.round(vol * 0.25));
         await api(`/me/player/play?device_id=${dev.id}`, { method: 'PUT', body: JSON.stringify({ uris: ids }) });
-        if (st.playingMood && vol != null) { await sleep(300); await spotifyFade({ ...dev, volume_percent: Math.round(vol * 0.25) }, vol); }
+        // Our list is already shuffled; play it through in order and loop the whole list, not one song.
+        try { await api(`/me/player/shuffle?state=false&device_id=${dev.id}`, { method: 'PUT' }); } catch { /* optional */ }
+        try { await api(`/me/player/repeat?state=context&device_id=${dev.id}`, { method: 'PUT' }); } catch { /* optional */ }
+        await sleep(300);
+        await spotifyFade({ ...dev, volume_percent: st.playingMood ? Math.round(vol * 0.25) : dev.volume_percent }, vol);
         setStatus(`Playing ${MOOD_LABEL[mood] || mood} on ${dev.name}`);
       } else {
         const player = await ytPlayer();
-        const same = ids.length === ytIds.length && ids.every(i => ytIds.includes(i)) && player.getPlayerState?.() === 1;
+        const playing = player.getPlayerState?.() === 1;
+        const same = playing && ids.length === ytIds.length && ids.every(i => ytIds.includes(i));
         if (!same) {
-          const vol = player.getVolume?.() || 70;
-          if (st.playingMood) await ytFade(player, Math.round(vol * 0.25));
-          ytQueue(ids.filter(i => !i.startsWith('list:')));
-          if (st.playingMood) { await sleep(600); await ytFade(player, vol); }
+          if (st.playingMood && playing) await ytFade(player, Math.round(vol * 0.25));
+          ytQueue(ids);
+          if (st.playingMood) { await sleep(600); await ytFade(player, vol); } else player.setVolume(vol);
         }
         setStatus(`Playing ${MOOD_LABEL[mood] || mood} on YouTube`);
       }
-      st.playingMood = mood; st.playingProvider = p; st.lastSwitch = Date.now();
+      st.playingMood = mood; st.playingProvider = p; st.lastSwitch = Date.now(); st.paused = false;
       updateNow();
     } catch (e) {
       setStatus(e.reason === 'PREMIUM_REQUIRED' ? 'Spotify Premium is needed for playback control.' : e.message);
     }
+  }
+
+  /* ---------- media controls ---------- */
+  async function control(action) {
+    const p = st.playingProvider || provider();
+    try {
+      if (!st.playingMood) { if (action === 'toggle') { st.manual = st.manual && !!st.mood; await playMood(st.mood || 'calm'); st.mood ||= 'calm'; } return; }
+      if (p === 'youtube') {
+        if (!yt) return;
+        if (action === 'next') ytLoad(ytPos + 1);
+        else if (action === 'prev') (yt.getCurrentTime?.() > 5 ? yt.seekTo(0, true) : ytLoad(ytPos - 1));
+        else if (action === 'toggle') { if (yt.getPlayerState() === 1) { yt.pauseVideo(); st.paused = true; } else { yt.playVideo(); st.paused = false; } }
+      } else {
+        if (action === 'next') await api('/me/player/next', { method: 'POST' });
+        else if (action === 'prev') await api('/me/player/previous', { method: 'POST' });
+        else if (action === 'toggle') {
+          if (st.paused) { await api('/me/player/play', { method: 'PUT' }); st.paused = false; }
+          else { await api('/me/player/pause', { method: 'PUT' }); st.paused = true; }
+        }
+      }
+    } catch (e) { setStatus(e.message); }
+    setTimeout(updateNow, 600);
+    renderCorner();
+  }
+  let volTimer = null;
+  function setVolume(v) {
+    cfg.volume = Math.max(0, Math.min(100, Math.round(v))); save();
+    const p = st.playingProvider || provider();
+    if (p === 'youtube') { try { yt?.setVolume(cfg.volume); if (cfg.volume) yt?.unMute(); } catch { /* not ready */ } return; }
+    // Spotify rate-limits volume calls, so send only the last value while dragging.
+    clearTimeout(volTimer);
+    volTimer = setTimeout(async () => {
+      try {
+        const dev = st.devices.find(d => d.id === cfg.deviceId) || st.devices.find(d => d.is_active) || await pickDevice();
+        if (dev) await api(`/me/player/volume?volume_percent=${cfg.volume}&device_id=${dev.id}`, { method: 'PUT' });
+      } catch (e) { setStatus(e.reason === 'VOLUME_CONTROL_DISALLOW' ? 'This Spotify device doesn\'t allow volume control; change it in the Spotify app.' : e.message); }
+    }, 250);
   }
   async function stopMusic() {
     const was = st.playingProvider;
@@ -396,7 +496,9 @@
       } else if (signedIn()) {
         const j = await api('/me/player');
         const it = j?.item;
-        st.now = it && j.is_playing ? {
+        if (it?.uri && j.is_playing) heard(it.uri);
+        if (j) st.paused = !j.is_playing;
+        st.now = it && (j.is_playing || st.playingMood) ? {
           track: it.name, by: (it.artists || []).map(a => a.name).join(', '),
           album: it.album?.name || '', link: it.album?.external_urls?.spotify || (it.album?.id ? `https://open.spotify.com/album/${it.album.id}` : ''),
           linkLabel: 'Open album on Spotify',
@@ -503,6 +605,11 @@
   #om-np .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #om-np .a{opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #om-np a{color:inherit;text-decoration:none}
+  #om-np .om-np-ctrl{display:flex;align-items:center;gap:4px;margin-top:6px}
+  #om-np .om-np-ctrl button{font:14px/1 system-ui,sans-serif;color:inherit;background:#0003;border:1px solid var(--r-border,#ffffff22);border-radius:8px;width:32px;height:28px;cursor:pointer;padding:0}
+  #om-np .om-np-ctrl button:hover{border-color:var(--r-accent,#c8dd9b)}
+  #om-np .om-np-vol{display:flex;align-items:center;gap:4px;margin-left:6px;flex:1;min-width:90px;font-size:12px}
+  #om-np .om-np-vol input{flex:1;min-width:60px;width:auto;height:auto;margin:0;accent-color:var(--r-accent,#c8dd9b)}
   #om-np a:hover{text-decoration:underline}
   body:has(.reader-panel-backdrop) #om-np{display:none}`;
   const style = document.createElement('style');
@@ -516,7 +623,14 @@
   // The corner card is always in the page once music is set up, so YouTube's player keeps running.
   const corner = document.createElement('div');
   corner.id = 'om-np'; corner.className = 'om-hidden';
-  corner.innerHTML = '<div class="om-np-video"></div><div class="om-np-text"></div>';
+  corner.innerHTML = `<div class="om-np-video"></div><div class="om-np-text"></div>
+    <div class="om-np-ctrl"><button type="button" data-c="prev" title="Previous" aria-label="Previous track">⏮</button><button type="button" data-c="toggle" class="om-np-play" title="Play/pause" aria-label="Play or pause">⏸</button><button type="button" data-c="next" title="Next" aria-label="Next track">⏭</button>
+    <span class="om-np-vol" title="Volume">🔊<input type="range" min="0" max="100" step="1" aria-label="Music volume"></span></div>`;
+  corner.querySelector('.om-np-ctrl').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) control(b.dataset.c); });
+  const volInput = corner.querySelector('.om-np-vol input');
+  volInput.value = String(cfg.volume ?? 60);
+  volInput.addEventListener('input', () => setVolume(Number(volInput.value)));
+  for (const t of ['keydown']) volInput.addEventListener(t, e => e.stopPropagation());
   for (const el of [btn, panel, corner]) for (const t of ['click', 'pointerdown', 'touchstart', 'wheel']) el.addEventListener(t, e => e.stopPropagation());
   btn.addEventListener('click', () => { if (!panel.classList.toggle('om-hidden')) { window.omDock?.opened('music'); updateNow(); } render(); });
   window.omDock?.onOther('music', () => panel.classList.toggle('om-hidden', true));
@@ -526,12 +640,16 @@
 
   function renderCorner() {
     const inReader = !!st.titleId;
-    const show = inReader && (!!st.now || (st.playingProvider === 'youtube'));
+    const show = inReader && cfg.enabled && (!!st.now || !!st.playingProvider || !!titleCfg()?.tracks?.length);
     corner.classList.toggle('om-hidden', !show);
+    const playBtn = corner.querySelector('.om-np-play');
+    const playing = !!st.playingMood && !st.paused;
+    if (playBtn.textContent !== (playing ? '⏸' : '▶')) playBtn.textContent = playing ? '⏸' : '▶';
+    if (document.activeElement !== volInput && volInput.value !== String(cfg.volume ?? 60)) volInput.value = String(cfg.volume ?? 60);
     const n = st.now;
     corner.querySelector('.om-np-text').innerHTML = n
       ? `<div class="t" title="${esc(n.track)}">♪ ${esc(n.track)}</div><div class="a">${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noreferrer" title="${esc(n.linkLabel)}">${esc(n.album)}</a>` : esc(n.album)}${n.by ? ` · ${esc(n.by)}` : ''}</div>`
-      : '<div class="a">Loading…</div>';
+      : `<div class="a">${st.playingMood ? 'Loading…' : `Music ready: ${esc(titleCfg()?.source?.name || '')}`}</div>`;
   }
 
   function render() {
