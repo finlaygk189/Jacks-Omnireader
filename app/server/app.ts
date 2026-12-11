@@ -12,6 +12,8 @@ import { modelCache } from './model-cache';
 import { youtubeRoutes } from './youtube';
 import { animeRoutes } from './anime';
 import { statsRoutes } from './stats';
+import { updatesRoutes } from './updates';
+import { backupRoutes } from './backups';
 import { createRatingsService, preferLiveRating } from './ratings';
 import { groupTitles } from '../shared/title-groups';
 import { createCatalogueService, catalogueNames, shelfNames } from './catalogues';
@@ -381,6 +383,14 @@ export function createApp(options: AppOptions = {}) {
   // Jacks-Omnireader: Anime tab and per-profile stats.
   app.use('/api/anime', animeRoutes(db));
   app.use('/api/stats', statsRoutes(db));
+  const chapterUpdates = updatesRoutes(db, {
+    getProvider, remember: rememberChapter,
+    language: (uid, providerId) => readProviders(uid).find((p: any) => p.id === providerId)?.language,
+  });
+  app.use('/api/updates', chapterUpdates.router);
+  const backups = backupRoutes(db, dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)));
+  app.use('/api/backups', backups.router);
+  app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); };
   app.get('/api/app-update', async (req, res) => {
     res.json({ ...await appUpdater.status(queryString(req, 'refresh') === '1'), canInstall: canManageSources(req.user!.id, req) && !!process.env.OMNIREADER_LAUNCH_TOKEN });
   });
