@@ -102,3 +102,9 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 - **Music:** the mini player shows the Spotify song (album art, title, artist) when Spotify is playing, and the YouTube video when YouTube is.
 - **Goals:** minutes a day, chapters a week or month, and episodes a week, with progress bars on Stats.
 - **Backups:** the library database is backed up daily into data/backups (the newest 14 are kept), optionally also to a folder such as OneDrive. Find this at the bottom of Stats.
+
+## My library and AniList
+- My library follows your AniList manga list. Series you're reading, planning or have finished on AniList are added when a source has an exact title match, with the right status and AniList link. Status changes sync both ways, and the newer change wins.
+- Series that couldn't be matched are listed under "Not in your library yet" on the My library page. Open one to pick a source, or press ✕ to never add it. A series you remove from your library isn't added back.
+- The sync runs a few minutes after start and every 6 hours. There's also a "Sync now" button on the My library page.
+- Manga, manhwa or novel is taken from AniList when the source doesn't say.

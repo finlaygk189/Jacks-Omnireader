@@ -20,6 +20,7 @@ This copy has its own fixes and features and **does not receive upstream updates
 | Stats tab | Reading time, chapters, streaks, top series, when you read, and anime watched. Shows your lifetime AniList numbers when connected. |
 | Updates | Checks your library for new chapters every 3 hours. Updates tab with an unread badge, optional desktop alerts, and a New chapters row on Home. |
 | AniList | One connection shared by every device. Series link to AniList automatically, and reading updates your chapter count (never lowering it). Home shows a Continue from AniList row for manga you're reading on AniList but haven't opened here. |
+| My library | Follows your AniList manga list: series you add on AniList appear here, and statuses sync both ways. |
 | Goals and backups | Reading goals on the Stats tab. Daily backups of your library database, optionally copied to a second folder such as OneDrive. |
 | Ultrawide screens | From 2300px wide, pages use the full width and cover grids fit as many normal-sized cards as the row allows. |
 | Updates | Upstream application update checks and installs are disabled, and the Settings panel for them is removed. Comic-source and LNReader plugin updates still run. |
