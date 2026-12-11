@@ -23,14 +23,15 @@
 
   /* ---------- UI ---------- */
   const css = `
-  #om-as{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(92px + env(safe-area-inset-bottom));z-index:1003;font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd)}
+  #om-as{display:contents;font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd)}
+  #om-as>*{font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd)}
   #om-as.om-hidden{display:none}
-  #om-as .om-row{display:flex;align-items:center;gap:6px;justify-content:flex-end}
+  #om-as .om-row{order:3;display:flex;align-items:center;gap:6px;justify-content:flex-end}
   #om-as button{font:inherit;color:inherit;background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:999px;padding:8px 14px;cursor:pointer;box-shadow:0 4px 16px #0004}
   #om-as button:hover{border-color:var(--r-accent,#c8dd9b)}
   #om-as .om-main.on{background:var(--r-accent,#c8dd9b);color:#111;border-color:transparent}
   #om-as .om-speed{opacity:.85;min-width:72px;text-align:center;background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:999px;padding:8px 10px}
-  #om-as .om-panel{margin-top:8px;width:270px;background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:14px;padding:14px;box-shadow:0 10px 40px #0006}
+  #om-as .om-panel{order:0;width:270px;background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:14px;padding:14px;box-shadow:0 10px 40px #0006}
   #om-as .om-panel[hidden]{display:none}
   #om-as h3{margin:0 0 10px;font-size:14px;font-weight:600}
   #om-as label{display:block;margin:0 0 12px;color:var(--r-muted,#a2a39e)}
@@ -53,7 +54,7 @@
       <button type="button" class="om-gear" aria-label="Autoscroll settings" title="Autoscroll settings">⚙</button>
       <button type="button" class="om-main" aria-pressed="false">▶ Autoscroll</button>
     </div>
-    <div class="om-panel" hidden>
+    <div class="om-panel om-pop" hidden>
       <h3>Autoscroll</h3>
       <label>Scroll speed <span class="om-out om-v-speed"></span>
         <input type="range" class="om-in-speed" min="${MIN}" max="600" step="10"></label>
@@ -124,7 +125,8 @@
   const setSpeed = n => { cfg.speed = clamp(n); save(); render(); };
 
   mainBtn.addEventListener('click', () => (running ? stop() : start()));
-  $('.om-gear').addEventListener('click', () => { panel.hidden = !panel.hidden; capturing = null; render(); });
+  $('.om-gear').addEventListener('click', () => { panel.hidden = !panel.hidden; capturing = null; if (!panel.hidden) window.omDock?.opened('autoscroll'); render(); });
+  window.omDock?.onOther('autoscroll', () => { if (!panel.hidden) { panel.hidden = true; capturing = null; render(); } });
   $('.om-close').addEventListener('click', () => { panel.hidden = true; capturing = null; render(); });
   $('.om-reset').addEventListener('click', () => { cfg = structuredClone(DEFAULTS); capturing = null; save(); render(); });
   $('.om-in-speed').addEventListener('input', e => setSpeed(Number(e.target.value)));
@@ -176,10 +178,10 @@
     }
     // Fade the button while the reader's own controls are hidden.
     const hiddenNow = !!reader?.classList.contains('reader-controls-hidden');
-    root.style.opacity = hiddenNow && panel.hidden && !running ? '0.35' : '1';
+    $('.om-row').style.opacity = hiddenNow && panel.hidden && !running ? '0.35' : '1';
   };
   const mount = () => {
-    document.body.appendChild(root);
+    if (window.omDock) window.omDock.add(root); else document.body.appendChild(root);
     render(); sync();
     new MutationObserver(sync).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   };

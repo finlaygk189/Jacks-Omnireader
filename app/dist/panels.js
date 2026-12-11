@@ -99,7 +99,7 @@
   #om-pv button:hover{border-color:#c8dd9b}
   #om-pv .om-pv-info{min-width:170px;text-align:center;opacity:.85}
   #om-pv .om-pv-close{position:absolute;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right))}
-  #om-pv-btn{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(138px + env(safe-area-inset-bottom));z-index:1003;font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:999px;padding:8px 14px;cursor:pointer;box-shadow:0 4px 16px #0004}
+  #om-pv-btn{font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:999px;padding:8px 14px;cursor:pointer;box-shadow:0 4px 16px #0004}
   #om-pv-btn:hover{border-color:var(--r-accent,#c8dd9b)}
   #om-pv-btn.om-hidden{display:none}`;
   const style = document.createElement('style');
@@ -257,7 +257,7 @@
     btn.style.opacity = reader?.classList.contains('reader-controls-hidden') ? '0.35' : '1';
   };
   const mount = () => {
-    document.body.appendChild(btn);
+    if (window.omDock) window.omDock.add(btn, 2); else document.body.appendChild(btn);
     sync();
     new MutationObserver(sync).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   };

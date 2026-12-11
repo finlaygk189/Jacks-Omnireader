@@ -29,7 +29,7 @@
 
   /* ---------- state ---------- */
   const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
-  let cfg = load(KEY, { clientId: '', enabled: true, auto: true, deviceId: '', titles: {} });
+  let cfg = load(KEY, { clientId: '', enabled: true, auto: true, autoPick: true, deviceId: '', titles: {} });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* storage unavailable */ } };
   let token = load(TOKEN_KEY, {});
   const saveToken = () => { try { localStorage.setItem(TOKEN_KEY, JSON.stringify(token)); } catch { /* ignore */ } };
@@ -125,6 +125,57 @@
       tracks: tracks.map(t => ({ ...t, mood: old.find(o => o.uri === t.uri)?.mood || guessMood(t.name) })),
     };
     save();
+  }
+
+  /* ---------- pick a soundtrack automatically ---------- */
+  const norm = s => String(s || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '');
+  const OST = /soundtrack|\bo\.?s\.?t\b|original|サウンドトラック|サントラ|\bbgm\b|music collection|score/i;
+  const COVER = /karaoke|cover|piano|lo-?fi|tribute|8-?bit|music box|orgel|remix|instrumental versions?|meditation|relax/i;
+  const tried = new Set();
+  async function altTitles(id) {
+    try {
+      const r = await fetch(`/api/titles/${encodeURIComponent(id)}?language=en`, { credentials: 'same-origin' });
+      const j = await r.json();
+      return [j.title?.title, ...(j.title?.altTitles || [])].filter(Boolean);
+    } catch { return []; }
+  }
+  function scoreAlbum(album, names) {
+    const an = norm(album.name);
+    let score = 0;
+    if (names.some(n => n.length >= 3 && an.includes(n))) score += 3;
+    else {
+      const words = names[0] ? names[0].split(/\s+/) : [];
+      if (words.length && words.filter(w => w.length > 2 && an.includes(norm(w))).length >= Math.ceil(words.length * 0.7)) score += 2;
+    }
+    if (OST.test(album.name)) score += 2;
+    if (COVER.test(album.name) || COVER.test((album.artists || []).map(a => a.name).join(' '))) score -= 3;
+    if (album.album_type === 'album' || album.album_type === 'compilation') score += 1;
+    if ((album.total_tracks || 0) >= 10) score += 1;
+    return score;
+  }
+  async function autoPick() {
+    const id = st.titleId;
+    if (!id || !signedIn() || !cfg.autoPick || titleCfg()?.tracks?.length || tried.has(id)) return;
+    tried.add(id);
+    setStatus('Looking for this series\' soundtrack on Spotify…');
+    const titles = [...new Set([st.titleName, ...(await altTitles(id))].filter(Boolean))].slice(0, 4);
+    const names = titles.map(norm);
+    const queries = [...new Set([`${titles[0]} original soundtrack`, ...titles.slice(1, 3).map(t => `${t} soundtrack`), `${titles[0]} OST`])];
+    const seen = new Map();
+    for (const q of queries) {
+      try {
+        const j = await api(`/search?${new URLSearchParams({ q, type: 'album', limit: '10' })}`);
+        for (const a of j.albums?.items || []) if (a && !seen.has(a.id)) seen.set(a.id, { a, s: scoreAlbum(a, names) });
+      } catch { /* try the next query */ }
+      if (st.titleId !== id) return;
+    }
+    const best = [...seen.values()].sort((x, y) => y.s - x.s || (y.a.total_tracks || 0) - (x.a.total_tracks || 0))[0];
+    if (!best || best.s < 5) { setStatus('Couldn\'t find a soundtrack automatically. Search or paste a link below.'); return; }
+    try {
+      await loadSource({ type: 'album', id: best.a.id });
+      setStatus(`Picked "${best.a.name}" automatically. Not right? Search below.`);
+      if (cfg.enabled && !st.manual) { st.lastPage = null; if (!cfg.auto) setMood('calm', false); }
+    } catch (e) { setStatus(e.message); }
   }
 
   /* ---------- playback ---------- */
@@ -237,10 +288,10 @@
 
   /* ---------- UI ---------- */
   const css = `
-  #om-mu-btn{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(184px + env(safe-area-inset-bottom));z-index:1003;font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:999px;padding:8px 14px;cursor:pointer;box-shadow:0 4px 16px #0004}
+  #om-mu-btn{font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:999px;padding:8px 14px;cursor:pointer;box-shadow:0 4px 16px #0004}
   #om-mu-btn.on{border-color:#1db954}
   #om-mu-btn.om-hidden,#om-mu.om-hidden{display:none}
-  #om-mu{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(230px + env(safe-area-inset-bottom));z-index:1004;width:340px;max-height:min(70vh,640px);overflow:auto;font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:14px;padding:14px;box-shadow:0 10px 40px #0006}
+  #om-mu{width:340px;box-sizing:border-box;font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:14px;padding:14px;box-shadow:0 10px 40px #0006}
   #om-mu h3{margin:0 0 8px;font-size:14px}
   #om-mu h4{margin:14px 0 6px;font-size:12px;color:var(--r-muted,#a2a39e);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
   #om-mu p{margin:6px 0;line-height:1.45;color:var(--r-muted,#a2a39e)}
@@ -263,9 +314,10 @@
   const btn = document.createElement('button');
   btn.id = 'om-mu-btn'; btn.type = 'button'; btn.className = 'om-hidden'; btn.textContent = '♪ Music';
   const panel = document.createElement('div');
-  panel.id = 'om-mu'; panel.className = 'om-hidden';
+  panel.id = 'om-mu'; panel.className = 'om-pop om-hidden';
   for (const el of [btn, panel]) for (const t of ['click', 'pointerdown', 'touchstart', 'wheel']) el.addEventListener(t, e => e.stopPropagation());
-  btn.addEventListener('click', () => { panel.classList.toggle('om-hidden'); render(); });
+  btn.addEventListener('click', () => { if (!panel.classList.toggle('om-hidden')) window.omDock?.opened('music'); render(); });
+  window.omDock?.onOther('music', () => panel.classList.toggle('om-hidden', true));
 
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   function setStatus(s) { st.status = s; render(); }
@@ -289,6 +341,7 @@
       panel.innerHTML = h; return;
     }
     h += `<label class="chk"><input type="checkbox" data-k="enabled" ${cfg.enabled ? 'checked' : ''}> Play music while reading</label>
+    <label class="chk"><input type="checkbox" data-k="autoPick" ${cfg.autoPick ? 'checked' : ''}> Find each series' soundtrack automatically</label>
     <label class="chk"><input type="checkbox" data-k="auto" ${cfg.auto ? 'checked' : ''}> Follow the mood of the pages automatically</label>`;
     h += `<h4>Mood</h4><div class="row">${MOODS.map(m => `<button data-mood="${m}" class="${st.mood === m ? 'sel' : ''}">${MOOD_LABEL[m]}</button>`).join('')}
       ${st.manual && cfg.auto ? '<button data-a="resume-auto">Back to auto</button>' : ''}<button data-a="pause">Pause</button></div>`;
@@ -317,7 +370,8 @@
 
   panel.addEventListener('change', e => {
     const k = e.target.dataset.k, tr = e.target.dataset.track;
-    if (k === 'enabled' || k === 'auto') {
+    if (k === 'autoPick') { cfg.autoPick = e.target.checked; save(); if (cfg.autoPick) { tried.delete(st.titleId); autoPick(); } render(); }
+    else if (k === 'enabled' || k === 'auto') {
       cfg[k] = e.target.checked; save();
       if (k === 'enabled' && !cfg.enabled) stopMusic();
       if (k === 'auto' && cfg.auto) { st.manual = false; st.lastPage = null; }
@@ -377,6 +431,7 @@
       if (had) stopMusic();
       render();
     } else if (t && t.name && !st.titleName) { st.titleName = t.name; render(); }
+    if (st.titleId && st.titleName) autoPick();
     if (reader && reader !== lastReader) {
       lastReader = reader;
       const cs = getComputedStyle(reader);
@@ -391,7 +446,7 @@
 
   async function start() {
     if (await finishSignIn()) return;
-    document.body.append(btn, panel);
+    if (window.omDock) { window.omDock.add(panel, 0); window.omDock.add(btn, 1); } else document.body.append(btn, panel);
     sync();
     new MutationObserver(sync).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     if (signedIn()) pickDevice().catch(() => {});
