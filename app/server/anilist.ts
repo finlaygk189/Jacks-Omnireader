@@ -137,8 +137,8 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
     const data = await graph('query { Viewer { id name siteUrl } }', {}, token);
     if (!data?.Viewer?.id) throw new TrackingError('AniList did not identify an account.', 502);
     db.prepare(
-      `INSERT INTO anilist_browser_accounts(user_id,token,viewer_json,expires_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET token=excluded.token,viewer_json=excluded.viewer_json,expires_at=excluded.expires_at,
-      auto_sync=CASE WHEN json_extract(anilist_browser_accounts.viewer_json,'$.id')=json_extract(excluded.viewer_json,'$.id') THEN anilist_browser_accounts.auto_sync ELSE 0 END,last_sync=NULL,last_error=NULL`,
+      `INSERT INTO anilist_browser_accounts(user_id,token,viewer_json,expires_at,auto_sync) VALUES(?,?,?,?,1) ON CONFLICT(user_id) DO UPDATE SET token=excluded.token,viewer_json=excluded.viewer_json,expires_at=excluded.expires_at,
+      auto_sync=CASE WHEN json_extract(anilist_browser_accounts.viewer_json,'$.id')=json_extract(excluded.viewer_json,'$.id') THEN anilist_browser_accounts.auto_sync ELSE 1 END,last_sync=NULL,last_error=NULL`,
     ).run(uid, seal(token), JSON.stringify(data.Viewer), expiresAt);
   }
   function primaryTitle(uid:string,titleId:string) {
@@ -395,20 +395,38 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
       });
   });
   const pending = new Map<string, ReturnType<typeof setTimeout>>();
+  const triedLinks = new Map<string, number>();
+  const plain = (v: unknown) => String(v || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  async function autoLink(uid: string, titleId: string) {
+    const key = uid + ':' + titleId;
+    if (Date.now() - (triedLinks.get(key) || 0) < 6 * 3600_000) return false;
+    triedLinks.set(key, Date.now());
+    const row: any = db.prepare('SELECT title_json FROM library WHERE user_id=? AND title_id=?').get(uid, titleId);
+    if (!row) return false;
+    const title = JSON.parse(String(row.title_json));
+    const names = new Set([title.title, ...(title.altTitles || [])].map(plain).filter((n: string) => n.length >= 2));
+    if (!names.size) return false;
+    const novel = title.format === 'novel';
+    const data = await graph('query($search:String!){Page(perPage:10){media(search:$search,type:MANGA){id format title{english romaji native} synonyms}}}', { search: title.title });
+    const found = (data.Page?.media || []).filter((m: any) => (m.format === 'NOVEL') === novel &&
+      [m.title?.english, m.title?.romaji, m.title?.native, ...(m.synonyms || [])].some(n => names.has(plain(n))));
+    // Only link when exactly one AniList entry matches, so a wrong series is never updated.
+    if (found.length !== 1) return false;
+    db.prepare('INSERT INTO anilist_links VALUES(?,?,?) ON CONFLICT(user_id,title_id) DO NOTHING').run(uid, titleId, found[0].id);
+    return true;
+  }
   function cancelPending(uid:string){for(const [id,timer] of pending)if(id.startsWith(uid+':')){clearTimeout(timer);pending.delete(id);}}
   const autoSync = (uid: string, titleId: string, cookie?: string) => {
     titleId=primaryTitle(uid,titleId);
     const cid = connectionKey(uid,cookie);
-    if (
-      !db.prepare('SELECT 1 FROM anilist_browser_accounts WHERE user_id=? AND auto_sync=1').get(cid) ||
-      !db.prepare('SELECT 1 FROM anilist_links WHERE user_id=? AND title_id=?').get(uid, titleId)
-    )
-      return;
+    if (!db.prepare('SELECT 1 FROM anilist_browser_accounts WHERE user_id=? AND auto_sync=1').get(cid)) return;
     const id = `${cid}:${titleId}`;
     clearTimeout(pending.get(id));
-    const timer = setTimeout(() => {
+    const timer = setTimeout(async () => {
       pending.delete(id);
       if(!db.prepare('SELECT 1 FROM anilist_browser_accounts WHERE user_id=? AND auto_sync=1').get(cid))return;
+      // Jacks-Omnireader: link unlinked series automatically when AniList has an exact title match.
+      if(!db.prepare('SELECT 1 FROM anilist_links WHERE user_id=? AND title_id=?').get(uid, titleId)&&!await autoLink(uid,titleId).catch(()=>false))return;
       void push(uid, titleId,cid).catch((error) => {
         try {
           db.prepare('UPDATE anilist_browser_accounts SET last_error=? WHERE user_id=?').run(
