@@ -153,9 +153,10 @@
     if ((album.total_tracks || 0) >= 10) score += 1;
     return score;
   }
-  async function autoPick() {
+  async function autoPick(force = false) {
     const id = st.titleId;
-    if (!id || !signedIn() || !cfg.autoPick || titleCfg()?.tracks?.length || tried.has(id)) return;
+    if (!id || !signedIn()) return;
+    if (!force && (!cfg.autoPick || titleCfg()?.tracks?.length || tried.has(id))) return;
     tried.add(id);
     setStatus('Looking for this series\' soundtrack on Spotify…');
     const titles = [...new Set([st.titleName, ...(await altTitles(id))].filter(Boolean))].slice(0, 4);
@@ -174,7 +175,8 @@
     try {
       await loadSource({ type: 'album', id: best.a.id });
       setStatus(`Picked "${best.a.name}" automatically. Not right? Search below.`);
-      if (cfg.enabled && !st.manual) { st.lastPage = null; if (!cfg.auto) setMood('calm', false); }
+      if (force && st.mood) playMood(st.mood);
+      else if (cfg.enabled && !st.manual) { st.lastPage = null; if (!cfg.auto) setMood('calm', false); }
     } catch (e) { setStatus(e.message); }
   }
 
@@ -352,7 +354,7 @@
     h += `<h4>${esc(st.titleName || 'This series')}</h4>`;
     if (t?.source) h += `<p>${esc(t.source.name)} · ${t.tracks.length} tracks</p>`;
     h += `<input type="text" data-k="link" placeholder="Paste a Spotify album or playlist link">
-      <div class="row"><button data-a="use-link">Use link</button><button data-a="search">Search Spotify for "${esc(st.titleName || 'soundtrack')} soundtrack"</button></div>`;
+      <div class="row"><button data-a="auto-pick">Find soundtrack automatically</button><button data-a="use-link">Use link</button><button data-a="search">Search Spotify for "${esc(st.titleName || 'soundtrack')} soundtrack"</button></div>`;
     if (st.searching) h += `<p>Searching…</p>`;
     for (const [i, r] of st.results.entries()) h += `<div class="tr"><span title="${esc(r.name)}">${esc(r.name)} <small>(${esc(r.type)}${r.by ? ', ' + esc(r.by) : ''})</small></span><button data-pick="${i}">Use</button></div>`;
     if (t?.tracks?.length) {
@@ -388,6 +390,7 @@
       if (b.dataset.mood) setMood(b.dataset.mood, true);
       else if (b.dataset.pick != null) { const r = st.results[Number(b.dataset.pick)]; st.results = []; setStatus('Loading tracks…'); await loadSource(r); setStatus(''); if (st.mood) playMood(st.mood); }
       else if (a === 'connect') { cfg.clientId = panel.querySelector('[data-k=clientId]').value.trim(); save(); await connect(); }
+      else if (a === 'auto-pick') { st.results = []; await autoPick(true); }
       else if (a === 'resume-auto') { st.manual = false; st.lastPage = null; render(); }
       else if (a === 'pause') { st.mood = null; st.manual = true; await stopMusic(); render(); }
       else if (a === 'devices') { await pickDevice(); render(); }
