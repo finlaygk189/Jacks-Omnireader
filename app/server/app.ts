@@ -9,6 +9,7 @@ import { novelRequestIdentity } from './novel-network';
 import { ExtensionUpdates } from './extension-updates';
 import { AppUpdater } from './app-updater';
 import { modelCache } from './model-cache';
+import { youtubeRoutes } from './youtube';
 import { createRatingsService, preferLiveRating } from './ratings';
 import { groupTitles } from '../shared/title-groups';
 import { createCatalogueService, catalogueNames, shelfNames } from './catalogues';
@@ -257,14 +258,15 @@ export function createApp(options: AppOptions = {}) {
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", "'wasm-unsafe-eval'", ...(!production ? ["'unsafe-inline'"] : [])],
+          // Jacks-Omnireader: YouTube's embedded player API for the reader soundtrack.
+          scriptSrc: ["'self'", "'wasm-unsafe-eval'", 'https://www.youtube.com', 'https://s.ytimg.com', ...(!production ? ["'unsafe-inline'"] : [])],
           styleSrc: ["'self'", "'unsafe-inline'"],
-          imgSrc: ["'self'", 'data:', 'blob:'],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https://i.ytimg.com', 'https://i.scdn.co'],
           fontSrc: ["'self'"],
           // Jacks-Omnireader: the reader's music controls talk to Spotify directly.
           connectSrc: ["'self'", 'https://api.spotify.com', 'https://accounts.spotify.com', ...(!production ? ['ws:', 'wss:'] : [])],
           objectSrc: ["'none'"],
-          frameSrc: ["'self'"],
+          frameSrc: ["'self'", 'https://www.youtube.com', 'https://www.youtube-nocookie.com'],
           baseUri: ["'self'"],
           formAction: ["'self'"],
           upgradeInsecureRequests: production ? [] : null,
@@ -351,6 +353,9 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api/anilist',tracking.router);
   // Jacks-Omnireader: model files for in-browser mood detection, cached in data/models.
   app.get('/api/hf-models/{*path}', modelCache(dataDir));
+  const yt = youtubeRoutes();
+  app.get('/api/yt/search', yt.search);
+  app.get('/api/yt/playlist/:id', yt.playlist);
   // The selected local profile serves the PC and explicitly enabled phone connections.
   app.use('/api', (_req, res, next) => localProfile.current() ? next() : res.status(409).json({ error: { message: 'Choose the library to keep on this PC first.' } }));
   app.use('/api', (req, res, next) => {

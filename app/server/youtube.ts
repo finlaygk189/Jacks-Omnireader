@@ -1,0 +1,88 @@
+import type { Request, Response } from 'express';
+
+/** Jacks-Omnireader: YouTube search and playlist listing for the reader soundtrack.
+ *  Reads the public YouTube pages (no API key) and returns only ids, titles and counts.
+ *  Playback itself happens in YouTube's own embedded player in the browser. */
+const headers = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+  'Accept-Language': 'en-GB,en;q=0.9',
+  // Skip the EU/UK cookie consent interstitial.
+  Cookie: 'SOCS=CAI; CONSENT=YES+cb',
+};
+const idPattern = /^[A-Za-z0-9_-]{6,64}$/;
+
+async function initialData(url: string): Promise<unknown> {
+  const r = await fetch(url, { headers, signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) throw Error(`YouTube returned ${r.status}`);
+  const html = await r.text();
+  const m = html.match(/(?:var ytInitialData|window\["ytInitialData"\])\s*=\s*(\{.+?\});\s*<\/script>/s);
+  if (!m) throw Error('YouTube page format not recognised');
+  return JSON.parse(m[1]);
+}
+
+const text = (v: any): string => v?.simpleText ?? v?.content ?? (Array.isArray(v?.runs) ? v.runs.map((r: any) => r.text).join('') : '') ?? '';
+function walk(node: any, visit: (key: string, value: any) => void, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 40) return;
+  for (const [k, v] of Object.entries(node)) { visit(k, v); walk(v, visit, depth + 1); }
+}
+const count = (s: string) => Number(String(s || '').replace(/[^\d]/g, '')) || 0;
+
+export type YtItem = { type: 'playlist' | 'video'; id: string; name: string; by: string; count?: number; length?: string };
+
+export async function youtubeSearch(q: string, playlistsOnly: boolean): Promise<YtItem[]> {
+  const url = 'https://www.youtube.com/results?' + new URLSearchParams({ search_query: q, ...(playlistsOnly ? { sp: 'EgIQAw==' } : {}) });
+  const data = await initialData(url);
+  const out: YtItem[] = [];
+  const seen = new Set<string>();
+  walk(data, (k, v) => {
+    if (k === 'videoRenderer' && v?.videoId && !seen.has(v.videoId)) {
+      seen.add(v.videoId);
+      out.push({ type: 'video', id: v.videoId, name: text(v.title), by: text(v.ownerText), length: text(v.lengthText) });
+    } else if (k === 'playlistRenderer' && v?.playlistId && !seen.has(v.playlistId)) {
+      seen.add(v.playlistId);
+      out.push({ type: 'playlist', id: v.playlistId, name: text(v.title), by: text(v.shortBylineText), count: count(v.videoCount) });
+    } else if (k === 'lockupViewModel' && v?.contentType === 'LOCKUP_CONTENT_TYPE_PLAYLIST' && v?.contentId && !seen.has(v.contentId)) {
+      seen.add(v.contentId);
+      const meta = v.metadata?.lockupMetadataViewModel;
+      let badge = '';
+      walk(v.contentImage, (kk, vv) => { if (kk === 'text' && typeof vv === 'string' && /video|track|song/i.test(vv)) badge ||= vv; });
+      let by = '';
+      walk(meta?.metadata, (kk, vv) => { if (kk === 'content' && typeof vv === 'string' && !by) by = vv; });
+      out.push({ type: 'playlist', id: v.contentId, name: text(meta?.title), by, count: count(badge) });
+    }
+  });
+  return out.filter(i => i.name && idPattern.test(i.id)).slice(0, 20);
+}
+
+export async function youtubePlaylist(id: string): Promise<{ name: string; tracks: { id: string; name: string }[] }> {
+  const data: any = await initialData('https://www.youtube.com/playlist?' + new URLSearchParams({ list: id }));
+  let name = '';
+  walk(data, (k, v) => { if (!name && (k === 'playlistHeaderRenderer' || k === 'pageHeaderViewModel')) name = text(v.title) || text(v?.title?.dynamicTextViewModel?.text); });
+  if (!name) name = String(data?.metadata?.playlistMetadataRenderer?.title || 'YouTube playlist');
+  const tracks: { id: string; name: string }[] = [];
+  const seen = new Set<string>();
+  walk(data, (k, v) => {
+    if (k === 'playlistVideoRenderer' && v?.videoId && !seen.has(v.videoId) && v.isPlayable !== false) {
+      seen.add(v.videoId);
+      tracks.push({ id: v.videoId, name: text(v.title) });
+    }
+  });
+  return { name, tracks: tracks.filter(t => idPattern.test(t.id) && t.name && !/^\[(deleted|private) video\]$/i.test(t.name)) };
+}
+
+export function youtubeRoutes() {
+  return {
+    search: async (req: Request, res: Response) => {
+      const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
+      if (!q) { res.status(400).json({ error: { message: 'Missing search' } }); return; }
+      try { res.json({ items: await youtubeSearch(q, req.query.playlists === '1') }); }
+      catch (e) { res.status(502).json({ error: { message: (e as Error).message } }); }
+    },
+    playlist: async (req: Request, res: Response) => {
+      const id = String(req.params.id || '');
+      if (!idPattern.test(id)) { res.sendStatus(404); return; }
+      try { res.json(await youtubePlaylist(id)); }
+      catch (e) { res.status(502).json({ error: { message: (e as Error).message } }); }
+    },
+  };
+}
