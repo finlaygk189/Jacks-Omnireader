@@ -111,7 +111,7 @@
         <div class="tile"><span>This month</span><b>${time(r.seconds.month)}</b><small>${num(r.chapters.month)} chapters</small></div>
         <div class="tile"><span>All time reading</span><b>${time(r.seconds.all)}</b><small>${r.estimatedEarlierSeconds ? `+ about ${time(r.estimatedEarlierSeconds)} before tracking` : 'tracked'}</small></div>
         <div class="tile"><span>Chapters read</span><b>${num(r.chapters.all)}</b><small>${num(r.chapters.completed)} finished · ${num(r.series)} series</small></div>
-        <div class="tile"><span>Streak</span><b>${stats.streak.current} day${stats.streak.current === 1 ? '' : 's'}</b><small>Best: ${stats.streak.longest} days</small></div>
+        <div class="tile"><span>Streak</span><b>${stats.streak.current} day${stats.streak.current === 1 ? '' : 's'}</b><small>Best: ${stats.streak.longest} day${stats.streak.longest === 1 ? '' : 's'}</small></div>
         <div class="tile"><span>Anime watched</span><b>${num(stats.anime.episodes)} eps</b><small>about ${time(stats.anime.minutes * 60)} · ${num(stats.anime.titles)} shows</small></div>
       </div>
       <section><h2>Last 30 days <div class="seg" data-metric><button data-m="seconds" class="on">Time</button><button data-m="chapters">Chapters</button><button data-m="episodes">Episodes</button></div></h2>
