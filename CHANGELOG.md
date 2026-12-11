@@ -70,3 +70,8 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 
 ### Fixes
 - Added `@libs/pluginError` to the light-novel plugin runtime, which fixes the Novel Phoenix setup error.
+
+## Search ranking
+- Searching a title now lists the series itself first, then other editions of it (colour, official, fan, raw), then spin-offs and side stories.
+- When there are plenty of real matches, results that don't match the name at all are dropped.
+- Among equal matches, results with a cover, carried by more sources, and with more chapters come first.

@@ -49,9 +49,31 @@ export function titleRelevance(title:Pick<Title,'title'|'altTitles'>,query:strin
  return 99;
  }));
 }
+// Jacks-Omnireader: words that mark another edition of the same story, not a different work.
+const EDITION_WORDS=new Set(['color','colour','colored','coloured','colors','full','fan','official','digital','edition','remastered','remaster','version','ver','raw','english','eng','uncensored','webtoon','vertical']);
+/** 0 = the title itself, 1 = another edition of it, 2 = a different work that extends the title (spin-off, side story). */
+export function titleKind(title:Pick<Title,'title'|'altTitles'>,query:string){
+ const term=normalizeSearch(query);if(!term)return 0;
+ const kinds=[title.title,...title.altTitles||[]].map(value=>{
+  const name=normalizeSearch(value);
+  if(name===term)return 0;
+  if(!name.includes(term))return 2;
+  const extra=name.replace(term,' ').split(' ').filter(Boolean);
+  return extra.every(word=>EDITION_WORDS.has(word)||/^\d+$/.test(word))?1:2;
+ });
+ return Math.min(...kinds);
+}
 export function rankSearchTitles(titles:Title[],query:string,providers:ProviderInfo[]){
  if(!query)return titles;
  const relevance=new Map(titles.map(title=>[title,titleRelevance(title,query)]));
+ // Unrelated results are noise once there are plenty of real matches.
+ const matching=titles.filter(title=>relevance.get(title)!<99);
+ if(matching.length>=6)titles=matching;
+ const kind=new Map(titles.map(title=>[title,titleKind(title,query)]));
+ // How many sources carry the same name: the main work is usually on most of them.
+ const sourcesByName=new Map<string,Set<string>>();
+ for(const title of titles){const key=normalizeSearch(title.title);if(!sourcesByName.has(key))sourcesByName.set(key,new Set());sourcesByName.get(key)!.add(title.providerId);}
+ const spread=(title:Title)=>sourcesByName.get(normalizeSearch(title.title))?.size||1;
  const sourceById=new Map(providers.map(provider=>[provider.id,provider]));
  const isFailing=(provider?:ProviderInfo)=>{
   const health=provider?.health;
@@ -60,10 +82,16 @@ export function rankSearchTitles(titles:Title[],query:string,providers:ProviderI
   return Number.isFinite(elapsed)&&elapsed>=0&&elapsed<10*60_000;
  };
  const preference=(provider?:ProviderInfo)=>provider?sourcePreference(provider):999;
+ // Chapters on a rough log scale, so 1,100 vs 1,150 doesn't outrank having a cover.
+ const size=(title:Title)=>Math.floor(Math.log2(1+Math.min(title.chapterCount||0,5000)));
  return [...titles].sort((a,b)=>{
   const aSource=sourceById.get(a.providerId),bSource=sourceById.get(b.providerId);
   return relevance.get(a)!-relevance.get(b)!||
+   kind.get(a)!-kind.get(b)!||
    Number(isFailing(aSource))-Number(isFailing(bSource))||
+   Number(!a.coverUrl)-Number(!b.coverUrl)||
+   spread(b)-spread(a)||
+   size(b)-size(a)||
    preference(aSource)-preference(bSource)||
    Math.min(b.chapterCount||0,1000)-Math.min(a.chapterCount||0,1000);
  });
