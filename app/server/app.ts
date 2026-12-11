@@ -273,6 +273,8 @@ export function createApp(options: AppOptions = {}) {
         },
       },
       crossOriginEmbedderPolicy: false,
+      // Jacks-Omnireader: YouTube's embedded player needs the page origin as a referrer (error 153 / sign-in failures otherwise).
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
       strictTransportSecurity: production ? undefined : false,
     }),
   );
