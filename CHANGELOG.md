@@ -75,3 +75,20 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 - Searching a title now lists the series itself first, then other editions of it (colour, official, fan, raw), then spin-offs and side stories.
 - When there are plenty of real matches, results that don't match the name at all are dropped.
 - Among equal matches, results with a cover, carried by more sources, and with more chapters come first.
+
+## Anime tab
+- New **Anime** tab in the sidebar, plus a Manga & novels / Anime switch on the home page.
+- Shelves for this season, trending, all-time popular, top rated and next season. Live search, and My list by status.
+- Each show page has your progress (status, episode count, "Mark episode N watched") and the next episode's air time. Lowering the count or removing a show the same day takes that watch time back off.
+- **Where to watch**: official services from AniList, with the ones you tick under "My streaming services" (default Netflix and YouTube) listed first.
+- **Free on YouTube**: full episodes and playlists from official channels (Muse Asia, Ani-One, Crunchyroll, TMS, Toei and others). They play on the page, and finishing an episode marks it watched. Uploads can be region-locked.
+- Also on each show page: the Crunchyroll episode list with ✓ to mark episodes watched, the trailer, related anime, recommendations, and the source manga, which opens in OmniReader.
+- With AniList connected, your AniList anime list is brought in (the newer change wins) and every change is saved back to AniList. The token never leaves the server.
+
+## Stats tab
+- New **Stats** tab: time read today, over the last 7 days, this month and all time; chapters; finished chapters; series; current and best streak; and anime episodes and hours watched.
+- Charts: the last 30 days (time, chapters or episodes), a year heatmap, when in the day you read, and what formats you read.
+- Lists of your top series and top anime.
+- Reading time counts while a chapter is open, the window is visible and you've been active in the last 3 minutes. Autoscroll counts as active.
+- Chapter counts come from the existing reading history, so they go back to the start. Time before tracking began is estimated and labelled as an estimate.
+- With AniList connected, it also shows your lifetime AniList stats and top genres.

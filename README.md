@@ -15,6 +15,9 @@ This copy has its own fixes and features and **does not receive upstream updates
 | Panel view | A ▣ Panels button (or **P**) that steps through the comic one panel at a time, zoomed to fit, like Marvel Unlimited. |
 | Free panning | Drag sideways past the edge of the page. Double-click to re-centre. |
 | Soundtrack | A ♪ Music button that plays a series' soundtrack through your Spotify app and follows the mood of the pages, using a free AI model that runs on your PC. |
+| Search | Searching a title lists the series itself first, then its other editions, then spin-offs. Unrelated results are dropped when there are plenty of real matches. |
+| Anime tab | Browse and search anime (AniList data), see where each show streams officially with your services first, play free full episodes from official YouTube channels, and track episodes. Syncs with your AniList anime list when AniList is connected. |
+| Stats tab | Reading time, chapters, streaks, top series, when you read, and anime watched. Shows your lifetime AniList numbers when connected. |
 | Ultrawide screens | From 2300px wide, pages use the full width and cover grids fit as many normal-sized cards as the row allows. |
 | Updates | Upstream application update checks and installs are disabled, and the Settings panel for them is removed. Comic-source and LNReader plugin updates still run. |
 
@@ -31,9 +34,16 @@ The original **Start OmniReader.vbs** and **Stop OmniReader.vbs** still work.
 
 Your library, progress, downloads and keys live in `data/`, which git ignores. Never commit it.
 
+## Connecting AniList
+
+1. In OmniReader go to **Settings → AniList** and follow the one-time setup: create an app in AniList's developer settings, using the redirect URL shown, and paste its Client ID.
+2. Press **Connect** and approve on AniList.
+
+The connection belongs to that browser (or installed app window), so connect in the one you use. The sign-in stays on your PC: OmniReader's server talks to AniList for you.
+
 ## Notes
 
-- `app/dist` holds the built web app. The upstream React source isn't published, so front-end changes are edits to the built bundle (`app/dist/assets/index-*.js` and `.css`) plus the standalone `app/dist/autoscroll.js`.
+- `app/dist` holds the built web app. The upstream React source isn't published, so front-end changes are edits to the built bundle (`app/dist/assets/index-*.js` and `.css`) plus standalone add-on scripts in `app/dist` (`autoscroll.js`, `panels.js`, `music.js`, `jacks-nav.js`, `anime.js`, `stats.js` and others). Add-on pages live at `/#/anime` and `/#/stats`.
 - After changing files in `app/dist`, reload the page with **Ctrl + F5**. After changing anything in `app/server`, restart OmniReader.
 
 ## Credits and licence
