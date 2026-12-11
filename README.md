@@ -14,6 +14,7 @@ This copy has its own fixes and features and **does not receive upstream updates
 | Autoscroll | A ▶ Autoscroll button in the reader, with adjustable speed and rebindable keys (defaults: **S** start/stop, **]** faster, **[** slower). |
 | Panel view | A ▣ Panels button (or **P**) that steps through the comic one panel at a time, zoomed to fit, like Marvel Unlimited. |
 | Free panning | Drag sideways past the edge of the page. Double-click to re-centre. |
+| Soundtrack | A ♪ Music button that plays a series' soundtrack through your Spotify app and follows the mood of the pages, using a free AI model that runs on your PC. |
 | Ultrawide screens | From 2300px wide, pages use the full width and cover grids fit as many normal-sized cards as the row allows. |
 | Updates | Upstream application update checks and installs are disabled, and the Settings panel for them is removed. Comic-source and LNReader plugin updates still run. |
 

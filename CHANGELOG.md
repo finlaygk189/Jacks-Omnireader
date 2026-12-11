@@ -2,6 +2,14 @@
 
 Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 
+## 2026-12-11 (evening)
+
+### Soundtrack while reading
+- New ♪ Music button in the comic reader that plays a series' soundtrack through your own Spotify app (Premium needed, nothing else to pay for).
+- Pick the soundtrack from a Spotify search or paste an album/playlist link. Tracks are sorted into calm, comedy, romantic, tense and sad by their names, and you can change any of them.
+- Auto mode: a small image AI runs on your PC and judges the mood of the page you're on (or the panel, in panel view), and the music fades over to match. It changes at most every 40 seconds and goes by the last few pages, so it won't flip back and forth on every page. The model (about 150 MB) downloads once into `data/models`.
+- Mood buttons let you choose the mood yourself; **Back to auto** hands control back.
+
 ## 2026-12-11 (later)
 
 ### Panel-by-panel reading
