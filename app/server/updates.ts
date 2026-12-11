@@ -17,6 +17,7 @@ const SKIP = new Set(['books', 'local']);
 export function updatesRoutes(db: DB, deps: Deps) {
   db.exec(`CREATE TABLE IF NOT EXISTS jacks_chapter_seen(user_id TEXT NOT NULL, title_id TEXT NOT NULL, chapter_id TEXT NOT NULL, PRIMARY KEY(user_id,chapter_id));
   CREATE TABLE IF NOT EXISTS jacks_updates(user_id TEXT NOT NULL, title_id TEXT NOT NULL, chapter_id TEXT NOT NULL, chapter_json TEXT NOT NULL, found_at TEXT NOT NULL, PRIMARY KEY(user_id,chapter_id));
+  CREATE TABLE IF NOT EXISTS jacks_title_cadence(user_id TEXT NOT NULL, title_id TEXT NOT NULL, last_published TEXT, gap_days REAL, last_number REAL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,title_id));
   CREATE TABLE IF NOT EXISTS jacks_updates_state(user_id TEXT PRIMARY KEY, last_check TEXT, last_error TEXT, seen_at TEXT);`);
   let running: Promise<void> | null = null;
   let progress = { done: 0, total: 0 };
@@ -33,6 +34,7 @@ export function updatesRoutes(db: DB, deps: Deps) {
     ]) as { chapters: any[] };
     const chapters = (detail?.chapters || []).filter(c => c?.id);
     for (const chapter of chapters) deps.remember(chapter);
+    rememberCadence(uid, titleId, chapters);
     const baseline = !db.prepare('SELECT 1 FROM jacks_chapter_seen WHERE user_id=? AND title_id=? LIMIT 1').get(uid, titleId);
     const seen = db.prepare('INSERT OR IGNORE INTO jacks_chapter_seen VALUES(?,?,?)');
     const add = db.prepare('INSERT OR IGNORE INTO jacks_updates VALUES(?,?,?,?,?)');
@@ -48,6 +50,16 @@ export function updatesRoutes(db: DB, deps: Deps) {
     return found;
   }
 
+  // How often a series gets chapters: the median gap between its recent release days.
+  function rememberCadence(uid: string, titleId: string, chapters: any[]) {
+    const days = [...new Set(chapters.map(c => Date.parse(c.publishedAt || '')).filter(Number.isFinite).map(t => Math.floor(t / 86400_000)))].sort((a, b) => b - a);
+    const numbers = chapters.map(c => Number(c.number)).filter(Number.isFinite);
+    const gaps = days.slice(0, 9).flatMap((d, i, all) => i ? [all[i - 1] - d] : []).filter(g => g > 0).sort((a, b) => a - b);
+    const gap = gaps.length >= 3 ? gaps[Math.floor(gaps.length / 2)] : null;
+    db.prepare(`INSERT INTO jacks_title_cadence VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,title_id) DO UPDATE SET last_published=excluded.last_published,
+      gap_days=excluded.gap_days,last_number=excluded.last_number,updated_at=excluded.updated_at`).run(uid, titleId,
+      days.length ? new Date(days[0] * 86400_000).toISOString() : null, gap, numbers.length ? Math.max(...numbers) : null, new Date().toISOString());
+  }
   function checkAll(): Promise<void> {
     if (running) return running;
     running = (async () => {
@@ -95,6 +107,13 @@ export function updatesRoutes(db: DB, deps: Deps) {
   };
   router.get('/', (req: Request, res) => res.json(list(req.user!.id, z.coerce.number().int().min(1).max(500).default(200).parse(req.query.limit))));
   router.get('/count', (req: Request, res) => { const l = list(req.user!.id, 300); res.json({ unread: l.unread, checking: l.checking, lastCheck: l.lastCheck }); });
+  router.get('/cadence', (req: Request, res) => {
+    const titleId = z.string().min(1).max(300).parse(req.query.titleId);
+    const row: any = db.prepare('SELECT * FROM jacks_title_cadence WHERE user_id=? AND title_id=?').get(req.user!.id, titleId);
+    if (!row) { res.json({ known: false }); return; }
+    const expected = row.last_published && row.gap_days ? new Date(Date.parse(row.last_published) + row.gap_days * 86400_000).toISOString() : null;
+    res.json({ known: true, lastPublished: row.last_published, gapDays: row.gap_days, lastNumber: row.last_number, expected });
+  });
   router.post('/check', (_req, res) => { void checkAll().catch(() => {}); res.json({ started: true }); });
   router.post('/seen', (req: Request, res) => {
     db.prepare(`INSERT INTO jacks_updates_state(user_id,seen_at) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET seen_at=excluded.seen_at`).run(req.user!.id, new Date().toISOString());

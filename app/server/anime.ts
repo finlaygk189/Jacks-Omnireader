@@ -136,6 +136,33 @@ export function animeRoutes(db: DB) {
       .sort((a, b) => (a.type === 'playlist' ? -1 : 0) - (b.type === 'playlist' ? -1 : 0) || (a.episode ?? 9999) - (b.episode ?? 9999)) });
   });
 
+  // Release calendar: airing times for anime you're watching, and when the manga you're
+  // reading usually gets its next chapter (from each series' recent release pattern).
+  router.get('/calendar', async (req, res) => {
+    const from = z.coerce.number().int().parse(req.query.from), to = z.coerce.number().int().parse(req.query.to);
+    if (to <= from || to - from > 21 * 86400) throw new AnimeError('Choose a range of up to three weeks.', 400);
+    const ids = (db.prepare("SELECT media_id FROM jacks_anime_list WHERE user_id=? AND status IN ('CURRENT','REPEATING','PLANNING')").all(uid(req)) as any[]).map(r => Number(r.media_id));
+    const watching = new Set((db.prepare("SELECT media_id FROM jacks_anime_list WHERE user_id=? AND status IN ('CURRENT','REPEATING')").all(uid(req)) as any[]).map(r => Number(r.media_id)));
+    const anime: any[] = [];
+    for (let i = 0; i < ids.length; i += 50) {
+      const data = await anilist(`query($ids:[Int],$from:Int,$to:Int){Page(perPage:50){airingSchedules(mediaId_in:$ids,airingAt_greater:$from,airingAt_lesser:$to,sort:TIME){
+        airingAt episode media{id episodes format title{english userPreferred} coverImage{large}}}}}`, { ids: ids.slice(i, i + 50), from, to }, 10 * 60_000);
+      for (const a of data.Page.airingSchedules) anime.push({ kind: 'anime', at: a.airingAt * 1000, episode: a.episode, total: a.media.episodes, mediaId: a.media.id,
+        title: a.media.title.english || a.media.title.userPreferred, coverUrl: a.media.coverImage?.large, watching: watching.has(a.media.id) });
+    }
+    db.exec(`CREATE TABLE IF NOT EXISTS jacks_title_cadence(user_id TEXT NOT NULL, title_id TEXT NOT NULL, last_published TEXT, gap_days REAL, last_number REAL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,title_id))`);
+    const manga: any[] = [];
+    for (const r of db.prepare(`SELECT c.*,l.title_json FROM jacks_title_cadence c JOIN library l ON l.user_id=c.user_id AND l.title_id=c.title_id
+      WHERE c.user_id=? AND l.status IN ('reading','planned') AND c.gap_days IS NOT NULL AND c.gap_days<=35`).all(uid(req)) as any[]) {
+      let t: any = {}; try { t = JSON.parse(r.title_json); } catch { /* skip */ }
+      let next = Date.parse(r.last_published) + r.gap_days * 86400_000, number = r.last_number != null ? Number(r.last_number) + 1 : null;
+      // Roll forward if the expected day has passed without a new chapter (it may just be late).
+      while (next < from * 1000 - 2 * 86400_000) { next += r.gap_days * 86400_000; if (number != null) number++; }
+      for (; next < to * 1000; next += r.gap_days * 86400_000, number = number != null ? number + 1 : null)
+        if (next >= from * 1000) manga.push({ kind: 'manga', at: next, estimated: true, chapter: number, gapDays: r.gap_days, titleId: r.title_id, title: t.title || 'Unknown', coverUrl: t.coverUrl });
+    }
+    res.json({ items: [...anime, ...manga].sort((a, b) => a.at - b.at) });
+  });
   router.get('/list', (req, res) => {
     res.json({ entries: db.prepare('SELECT * FROM jacks_anime_list WHERE user_id=? ORDER BY updated_at DESC').all(uid(req)).map(row) });
   });
