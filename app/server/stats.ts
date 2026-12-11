@@ -13,7 +13,8 @@ export function statsRoutes(db: DB) {
   db.exec(`CREATE TABLE IF NOT EXISTS jacks_read_time(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, hour INTEGER NOT NULL,
     title_id TEXT NOT NULL, seconds INTEGER NOT NULL, PRIMARY KEY(user_id,day,hour,title_id));
   CREATE TABLE IF NOT EXISTS jacks_title_meta(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title_id TEXT NOT NULL, name TEXT NOT NULL,
-    PRIMARY KEY(user_id,title_id));`);
+    PRIMARY KEY(user_id,title_id));
+  CREATE TABLE IF NOT EXISTS jacks_goals(user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, goals_json TEXT NOT NULL);`);
   const router = Router();
 
   router.post('/heartbeat', (req, res) => {
@@ -27,6 +28,13 @@ export function statsRoutes(db: DB) {
     res.json({ ok: true });
   });
 
+  const goalSchema = z.object({ minutesDay: z.number().int().min(0).max(1440), chaptersWeek: z.number().int().min(0).max(5000),
+    chaptersMonth: z.number().int().min(0).max(20000), episodesWeek: z.number().int().min(0).max(1000) }).partial().strict();
+  router.put('/goals', (req, res) => {
+    const goals = goalSchema.parse(req.body);
+    db.prepare('INSERT INTO jacks_goals VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET goals_json=excluded.goals_json').run(req.user!.id, JSON.stringify(goals));
+    res.json({ goals });
+  });
   router.get('/', (req: Request, res) => {
     const uid = req.user!.id;
     const today = day.parse(req.query.today);
@@ -91,8 +99,12 @@ export function statsRoutes(db: DB) {
     const sum = (from: string) => [...days].filter(([d]) => d >= from && d <= today).reduce((total, [, v]) => total + v.seconds, 0);
     const chaptersSince = (from: string) => [...days].filter(([d]) => d >= from && d <= today).reduce((total, [, v]) => total + v.chapters, 0);
     const monthStart = today.slice(0, 8) + '01', yearStart = today.slice(0, 5) + '01-01';
+    const goalsRow: any = db.prepare('SELECT goals_json FROM jacks_goals WHERE user_id=?').get(uid);
+    const episodesSince = (from: string) => [...days].filter(([d]) => d >= from && d <= today).reduce((total, [, v]) => total + v.episodes, 0);
     res.json({
       today,
+      goals: goalsRow ? JSON.parse(String(goalsRow.goals_json)) : {},
+      episodesWeek: episodesSince(step(today, -6)),
       trackingSince: firstTracked || null,
       reading: {
         seconds: { today: sum(today), week: sum(step(today, -6)), month: sum(monthStart), year: sum(yearStart), all: sum('0000') },

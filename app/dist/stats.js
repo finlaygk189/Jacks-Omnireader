@@ -76,6 +76,20 @@
     .om-st .chips span{padding:4px 10px;border-radius:99px;background:var(--surface-raised);font-size:12px;color:var(--muted)}
     .om-st .note{color:var(--subtle);font-size:12px;margin-top:8px}
     .om-st .err{color:var(--danger)}
+    .om-st .goals{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+    .om-st .goal{padding:14px 16px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+    .om-st .goal .lbl{display:flex;justify-content:space-between;font-size:13px;margin-bottom:8px}
+    .om-st .goal .lbl span{color:var(--muted)}
+    .om-st .goal .track{height:8px;border-radius:99px;background:var(--surface-raised);overflow:hidden}
+    .om-st .goal .track i{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .4s}
+    .om-st .goal.done .track i{background:var(--green)}
+    .om-st .goal small{display:block;margin-top:6px;color:var(--muted);font-size:12px}
+    .om-st form.goalform{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:12px}
+    .om-st form.goalform label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+    .om-st input.txt{padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface-raised);color:var(--text);font:inherit}
+    .om-st .btn{display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border:1px solid var(--border);border-radius:8px;background:var(--surface-raised);color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+    .om-st .btn:hover{border-color:var(--accent)}
+    .om-st .rowx{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   `;
   document.head.appendChild(css);
 
@@ -114,6 +128,7 @@
         <div class="tile"><span>Streak</span><b>${stats.streak.current} day${stats.streak.current === 1 ? '' : 's'}</b><small>Best: ${stats.streak.longest} day${stats.streak.longest === 1 ? '' : 's'}</small></div>
         <div class="tile"><span>Anime watched</span><b>${num(stats.anime.episodes)} eps</b><small>about ${time(stats.anime.minutes * 60)} · ${num(stats.anime.titles)} shows</small></div>
       </div>
+      <section><h2>Goals <button class="btn" data-edit-goals style="margin-left:auto">Edit goals</button></h2><div data-goals></div></section>
       <section><h2>Last 30 days <div class="seg" data-metric><button data-m="seconds" class="on">Time</button><button data-m="chapters">Chapters</button><button data-m="episodes">Episodes</button></div></h2>
         <div class="card"><div class="bars" data-bars></div><div class="axis"><span>${short(step(stats.today, -29))}</span><span>${short(step(stats.today, -15))}</span><span>Today</span></div></div></section>
       <section><h2>Activity this year</h2><div class="card"><div class="heat" data-heat></div><p class="note">Each square is a day: darker means more reading or watching.</p></div></section>
@@ -123,7 +138,8 @@
       </div>
       <section><h2>Top series</h2><div class="top" data-top></div></section>
       <section data-anime-top hidden><h2>Top anime</h2><div class="top" data-atop></div></section>
-      <section data-anilist hidden></section>`;
+      <section data-anilist hidden></section>
+      <section data-backups><h2>Backups</h2><div class="card" data-bk>Loading…</div></section>`;
 
     const bars = root.querySelector('[data-bars]');
     const drawBars = metric => {
@@ -178,6 +194,58 @@
       if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
       e.preventDefault(); window.omViews.go(a.getAttribute('href'));
     });
+
+    // Goals
+    const GOALS = [
+      ['minutesDay', 'Reading time today', 'minutes a day', v => Math.round(r.seconds.today / 60), v => `${v} min`],
+      ['chaptersWeek', 'Chapters, last 7 days', 'chapters a week', () => r.chapters.week, v => `${v}`],
+      ['chaptersMonth', 'Chapters this month', 'chapters a month', () => r.chapters.month, v => `${v}`],
+      ['episodesWeek', 'Episodes, last 7 days', 'episodes a week', () => stats.episodesWeek || 0, v => `${v}`],
+    ];
+    const goalsBox = root.querySelector('[data-goals]');
+    const drawGoals = (editing = false) => {
+      const g = stats.goals || {};
+      const set = GOALS.filter(([k]) => g[k] > 0);
+      goalsBox.innerHTML = (set.length ? `<div class="goals">${set.map(([k, label, , now, fmt]) => {
+          const v = now(), target = g[k], pct = Math.min(100, v / target * 100);
+          return `<div class="goal ${v >= target ? 'done' : ''}"><div class="lbl"><b>${label}</b><span>${fmt(v)} / ${fmt(target)}</span></div>
+            <div class="track"><i style="width:${pct.toFixed(1)}%"></i></div><small>${v >= target ? 'Goal reached 🎉' : `${fmt(target - v)} to go`}</small></div>`;
+        }).join('')}</div>` : (editing ? '' : '<p class="note">Set a goal, like 20 chapters a week or 30 minutes a day, and track it here.</p>'))
+        + (editing ? `<form class="goalform card">${GOALS.map(([k, , unit]) => `<label>${unit[0].toUpperCase() + unit.slice(1)}<input class="txt" type="number" min="0" name="${k}" value="${g[k] || ''}" placeholder="No goal"></label>`).join('')}
+            <div class="rowx"><button class="btn" type="submit">Save goals</button><button class="btn" type="button" data-cancel>Cancel</button></div></form>` : '');
+      const form = goalsBox.querySelector('form');
+      if (!form) return;
+      form.querySelector('[data-cancel]').addEventListener('click', () => drawGoals(false));
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const body = {};
+        for (const [k] of GOALS) { const v = Math.round(Number(form.elements[k].value) || 0); if (v > 0) body[k] = v; }
+        try { stats.goals = (await window.omViews.api('/api/stats/goals', { method: 'PUT', body })).goals; drawGoals(false); }
+        catch (error) { form.insertAdjacentHTML('beforeend', `<p class="err">${esc(error.message)}</p>`); }
+      });
+    };
+    drawGoals();
+    root.querySelector('[data-edit-goals]').addEventListener('click', () => drawGoals(true));
+
+    // Backups
+    const bk = root.querySelector('[data-bk]');
+    const drawBackups = async note => {
+      try {
+        const b = await window.omViews.api('/api/backups');
+        const last = b.backups[0];
+        bk.innerHTML = `<p style="margin:0 0 10px">${last ? `Last backup: <b>${new Date(last.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</b> · ${b.backups.length} kept (newest ${b.keep})` : 'No backups yet. The first one is made a minute after OmniReader starts.'}</p>
+          <p class="note" style="margin:0 0 12px">Daily copies of your library, progress, history, stats and anime list, saved in <code>${esc(b.folder)}</code>. Add a second folder, such as OneDrive, so a copy survives if this PC doesn't.</p>
+          <div class="rowx"><input class="txt" data-extra style="flex:1;min-width:260px" placeholder="Also copy to, e.g. C:\Users\you\OneDrive\OmniReader backups" value="${esc(b.extraDir)}">
+          <button class="btn" data-save-extra>Save folder</button><button class="btn" data-now>Back up now</button></div>
+          ${b.lastError ? `<p class="err" style="margin:8px 0 0">${esc(b.lastError)}</p>` : ''}${note ? `<p class="note" style="margin:8px 0 0">${esc(note)}</p>` : ''}`;
+        bk.querySelector('[data-now]').addEventListener('click', async () => { try { await window.omViews.api('/api/backups/now', { method: 'POST' }); drawBackups('Backed up ✓'); } catch (error) { drawBackups(error.message); } });
+        bk.querySelector('[data-save-extra]').addEventListener('click', async () => {
+          try { await window.omViews.api('/api/backups/settings', { method: 'PUT', body: { extraDir: bk.querySelector('[data-extra]').value } }); drawBackups('Saved. The next backup is copied there too.'); }
+          catch (error) { drawBackups(error.message); }
+        });
+      } catch (error) { bk.textContent = error.message; }
+    };
+    drawBackups();
 
     // Lifetime numbers from AniList, when this browser is connected.
     try {
