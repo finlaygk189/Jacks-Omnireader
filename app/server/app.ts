@@ -8,6 +8,7 @@ import { NovelExtensions, novelProviderId } from './novel-extensions';
 import { novelRequestIdentity } from './novel-network';
 import { ExtensionUpdates } from './extension-updates';
 import { AppUpdater } from './app-updater';
+import { modelCache } from './model-cache';
 import { createRatingsService, preferLiveRating } from './ratings';
 import { groupTitles } from '../shared/title-groups';
 import { createCatalogueService, catalogueNames, shelfNames } from './catalogues';
@@ -260,7 +261,8 @@ export function createApp(options: AppOptions = {}) {
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:', 'blob:'],
           fontSrc: ["'self'"],
-          connectSrc: ["'self'", ...(!production ? ['ws:', 'wss:'] : [])],
+          // Jacks-Omnireader: the reader's music controls talk to Spotify directly.
+          connectSrc: ["'self'", 'https://api.spotify.com', 'https://accounts.spotify.com', ...(!production ? ['ws:', 'wss:'] : [])],
           objectSrc: ["'none'"],
           frameSrc: ["'self'"],
           baseUri: ["'self'"],
@@ -347,6 +349,8 @@ export function createApp(options: AppOptions = {}) {
   app.all(['/api/auth/register', '/api/auth/login', '/api/auth/logout'], (_req, res) => res.sendStatus(404));
   const tracking=createAniList(db,dataDir,production,origin,allowLan,req=>canManageSources(req.user!.id,req) && (app.locals.phoneAccess ? app.locals.phoneAccess.isLocalControl(req) : loopback(req.socket.remoteAddress) && ['localhost','127.0.0.1','[::1]'].includes(req.hostname)));
   app.use('/api/anilist',tracking.router);
+  // Jacks-Omnireader: model files for in-browser mood detection, cached in data/models.
+  app.get('/api/hf-models/{*path}', modelCache(dataDir));
   // The selected local profile serves the PC and explicitly enabled phone connections.
   app.use('/api', (_req, res, next) => localProfile.current() ? next() : res.status(409).json({ error: { message: 'Choose the library to keep on this PC first.' } }));
   app.use('/api', (req, res, next) => {
