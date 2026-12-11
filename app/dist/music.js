@@ -1,8 +1,8 @@
 /* Jacks-Omnireader: reader soundtrack.
-   Plays a series' soundtrack through your own Spotify app (Premium) while you read,
-   and switches between moods (calm, comedy, romantic, tense, sad) to suit the pages.
-   Moods come from a local image model (music-worker.js) or the mood buttons.
-   Spotify settings and sign-in are stored on this device only. */
+   Plays a series' soundtrack while you read, from Spotify (your Spotify app, Premium)
+   or YouTube (an embedded player in the corner), and switches between moods
+   (calm, comedy, romantic, tense, sad) to suit the pages. Moods come from a local image
+   model (music-worker.js) or the mood buttons. Settings are stored on this device only. */
 (() => {
   'use strict';
   const KEY = 'omnireader:music';
@@ -12,6 +12,7 @@
   const SCOPES = 'user-read-playback-state user-modify-playback-state playlist-read-private';
   const MOODS = ['calm', 'comedy', 'romantic', 'tense', 'sad'];
   const MOOD_LABEL = { calm: 'Calm', comedy: 'Comedy', romantic: 'Romantic', tense: 'Tense', sad: 'Sad', any: 'Any' };
+  const PROVIDER_LABEL = { spotify: 'Spotify', youtube: 'YouTube' };
   const GUESS = {
     romantic: /love|heart|kiss|date|blush|sweet|romance|confess|tender|feeling|honey|darling/i,
     comedy: /comic|funny|panic|silly|chaos|crazy|hurry|oops|trouble|fun|playful|gag|clumsy|mischie/i,
@@ -29,15 +30,20 @@
 
   /* ---------- state ---------- */
   const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
-  let cfg = load(KEY, { clientId: '', enabled: true, auto: true, autoPick: true, deviceId: '', titles: {} });
+  let cfg = load(KEY, { provider: 'spotify', clientId: '', enabled: true, auto: true, autoPick: true, deviceId: '', titles: {} });
+  // Older settings kept one Spotify soundtrack directly on each title.
+  for (const t of Object.values(cfg.titles)) if (t.source && !t.spotify) { t.spotify = { source: t.source, tracks: t.tracks }; delete t.source; delete t.tracks; }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* storage unavailable */ } };
   let token = load(TOKEN_KEY, {});
   const saveToken = () => { try { localStorage.setItem(TOKEN_KEY, JSON.stringify(token)); } catch { /* ignore */ } };
 
   const st = {
-    titleId: null, titleName: '', mood: null, manual: false, playingMood: null, lastSwitch: 0,
-    history: [], lastPage: null, status: '', devices: [], searching: null, results: [], modelNote: '',
+    titleId: null, titleName: '', mood: null, manual: false, playingMood: null, playingProvider: null, lastSwitch: 0,
+    history: [], lastPage: null, status: '', devices: [], searching: false, results: [], resultsNote: '', modelNote: '',
+    detected: '', now: null,
   };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const provider = () => cfg.provider === 'youtube' ? 'youtube' : 'spotify';
 
   /* ---------- Spotify auth (PKCE, no secret) ---------- */
   const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -76,7 +82,6 @@
     return true;
   }
   const signedIn = () => !!token.refresh;
-
   async function api(path, opts = {}, retry = true) {
     if (!signedIn()) throw Error('Connect Spotify first.');
     if (!token.access || Date.now() > token.expires) await tokenRequest({ grant_type: 'refresh_token', refresh_token: token.refresh });
@@ -90,38 +95,65 @@
     if (!r.ok) { const e = Error(j?.error?.message || `Spotify error ${r.status}`); e.status = r.status; e.reason = j?.error?.reason; throw e; }
     return j;
   }
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-  /* ---------- soundtrack per title ---------- */
-  const titleCfg = () => st.titleId ? cfg.titles[st.titleId] : null;
-  const guessMood = name => MOODS.find(m => GUESS[m].test(name)) || 'any';
-  function parseSpotifyLink(text) {
-    const m = String(text).match(/(album|playlist)[/:]([A-Za-z0-9]{10,})/);
-    return m ? { type: m[1], id: m[2] } : null;
+  async function local(path) {
+    const r = await fetch(path, { credentials: 'same-origin' });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw Error(j?.error?.message || `Request failed (${r.status})`);
+    return j;
   }
-  async function loadSource(src) {
-    let name = '', tracks = [];
-    if (src.type === 'album') {
-      const album = await api(`/albums/${src.id}`);
-      name = album.name;
-      for (let offset = 0; offset < 500; offset += 50) {
-        const page = await api(`/albums/${src.id}/tracks?limit=50&offset=${offset}`);
-        tracks.push(...page.items.map(t => ({ uri: t.uri, name: t.name })));
-        if (!page.next) break;
+
+  /* ---------- soundtrack per title and source ---------- */
+  const titleRec = () => st.titleId ? (cfg.titles[st.titleId] ||= { name: st.titleName }) : null;
+  const titleCfg = () => st.titleId ? cfg.titles[st.titleId]?.[provider()] || null : null;
+  const guessMood = name => MOODS.find(m => GUESS[m].test(name)) || 'any';
+  function sourceLink(p, src, videoId) {
+    if (!src) return '';
+    if (p === 'spotify') return `https://open.spotify.com/${src.type}/${src.id}`;
+    if (src.type === 'playlist') return videoId ? `https://www.youtube.com/watch?v=${videoId}&list=${src.id}` : `https://www.youtube.com/playlist?list=${src.id}`;
+    return `https://www.youtube.com/watch?v=${src.id}`;
+  }
+  function parseLink(text) {
+    const s = String(text).trim();
+    let m = s.match(/spotify[./:].*?(album|playlist)[/:]([A-Za-z0-9]{10,})/);
+    if (m) return { p: 'spotify', type: m[1], id: m[2] };
+    m = s.match(/[?&]list=([A-Za-z0-9_-]{10,})/);
+    if (m) return { p: 'youtube', type: 'playlist', id: m[1] };
+    m = s.match(/(?:youtu\.be\/|[?&]v=)([A-Za-z0-9_-]{11})/);
+    if (m) return { p: 'youtube', type: 'video', id: m[1] };
+    return null;
+  }
+  async function loadSource(p, src) {
+    let name = src.name || '', tracks = [];
+    if (p === 'spotify') {
+      if (src.type === 'album') {
+        const album = await api(`/albums/${src.id}`);
+        name = album.name; src.by = album.artists?.map(a => a.name).join(', ');
+        for (let offset = 0; offset < 500; offset += 50) {
+          const page = await api(`/albums/${src.id}/tracks?limit=50&offset=${offset}`);
+          tracks.push(...page.items.map(t => ({ uri: t.uri, name: t.name })));
+          if (!page.next) break;
+        }
+      } else {
+        const pl = await api(`/playlists/${src.id}?fields=name`);
+        name = pl.name;
+        for (let offset = 0; offset < 500; offset += 50) {
+          const page = await api(`/playlists/${src.id}/items?limit=50&offset=${offset}`);
+          for (const e of page.items || []) { const t = e.item || e.track; if (t?.uri?.startsWith('spotify:track:')) tracks.push({ uri: t.uri, name: t.name }); }
+          if (!page.next) break;
+        }
       }
+    } else if (src.type === 'playlist') {
+      const pl = await local(`/api/yt/playlist/${encodeURIComponent(src.id)}`);
+      name = pl.name || name; tracks = pl.tracks.map(t => ({ uri: t.id, name: t.name }));
     } else {
-      const pl = await api(`/playlists/${src.id}?fields=name`);
-      name = pl.name;
-      for (let offset = 0; offset < 500; offset += 50) {
-        const page = await api(`/playlists/${src.id}/items?limit=50&offset=${offset}`);
-        for (const e of page.items || []) { const t = e.item || e.track; if (t?.uri?.startsWith('spotify:track:')) tracks.push({ uri: t.uri, name: t.name }); }
-        if (!page.next) break;
-      }
+      tracks = [{ uri: src.id, name: name || 'YouTube video' }];
     }
     if (!tracks.length) throw Error('No playable tracks found there.');
-    const old = titleCfg()?.tracks || [];
-    cfg.titles[st.titleId] = {
-      name: st.titleName, source: { ...src, name },
+    const rec = titleRec();
+    const old = rec[p]?.tracks || [];
+    rec.name = st.titleName;
+    rec[p] = {
+      source: { type: src.type, id: src.id, name, by: src.by || '' },
       tracks: tracks.map(t => ({ ...t, mood: old.find(o => o.uri === t.uri)?.mood || guessMood(t.name) })),
     };
     save();
@@ -130,64 +162,124 @@
   /* ---------- pick a soundtrack automatically ---------- */
   const norm = s => String(s || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '');
   const OST = /soundtrack|\bo\.?s\.?t\b|original|サウンドトラック|サントラ|\bbgm\b|music collection|score/i;
-  const COVER = /karaoke|cover|piano|lo-?fi|tribute|8-?bit|music box|orgel|remix|instrumental versions?|meditation|relax/i;
+  const COVER = /karaoke|cover|piano|lo-?fi|tribute|8-?bit|music box|orgel|remix|nightcore|slowed|reverb|instrumental versions?|meditation|relax|reaction/i;
   const tried = new Set();
   async function altTitles(id) {
-    try {
-      const r = await fetch(`/api/titles/${encodeURIComponent(id)}?language=en`, { credentials: 'same-origin' });
-      const j = await r.json();
-      return [j.title?.title, ...(j.title?.altTitles || [])].filter(Boolean);
-    } catch { return []; }
+    try { const j = await local(`/api/titles/${encodeURIComponent(id)}?language=en`); return [j.title?.title, ...(j.title?.altTitles || [])].filter(Boolean); }
+    catch { return []; }
   }
-  function scoreAlbum(album, names) {
-    const an = norm(album.name);
-    let score = 0;
-    if (names.some(n => n.length >= 3 && an.includes(n))) score += 3;
-    else {
-      const words = names[0] ? names[0].split(/\s+/) : [];
-      if (words.length && words.filter(w => w.length > 2 && an.includes(norm(w))).length >= Math.ceil(words.length * 0.7)) score += 2;
+  function score(item, names) {
+    const n = norm(item.name);
+    let s = 0;
+    if (names.some(x => x.length >= 3 && n.includes(x))) s += 3;
+    if (OST.test(item.name)) s += 2;
+    if (COVER.test(item.name) || COVER.test(item.by || '')) s -= 3;
+    if (item.kind === 'album' || item.kind === 'compilation') s += 1;
+    if ((item.count || 0) >= 10) s += 1;
+    return s;
+  }
+  async function candidates(p, titles) {
+    const names = titles.map(norm);
+    const seen = new Map();
+    let lastError = null;
+    const add = it => { if (it.id && !seen.has(it.id)) seen.set(it.id, { ...it, score: score(it, names) }); };
+    if (p === 'spotify') {
+      const qs = [...new Set([`${titles[0]} original soundtrack`, `${titles[0]} soundtrack`, ...titles.slice(1, 3).map(t => `${t} soundtrack`), `${titles[0]} OST`])];
+      for (const q of qs) {
+        try {
+          const j = await api(`/search?${new URLSearchParams({ q, type: 'album', limit: '10' })}`);
+          for (const a of j.albums?.items || []) if (a) add({ type: 'album', id: a.id, name: a.name, by: a.artists?.map(x => x.name).join(', '), kind: a.album_type, count: a.total_tracks });
+        } catch (e) { lastError = e; }
+      }
+    } else {
+      const qs = [...new Set([`${titles[0]} OST`, `${titles[0]} original soundtrack`, ...titles.slice(1, 2).map(t => `${t} OST`)])];
+      for (const q of qs) {
+        try {
+          const j = await local(`/api/yt/search?${new URLSearchParams({ q, playlists: '1' })}`);
+          for (const it of j.items || []) if (it.type === 'playlist') add({ ...it, kind: it.count >= 8 ? 'album' : '' });
+        } catch (e) { lastError = e; }
+      }
     }
-    if (OST.test(album.name)) score += 2;
-    if (COVER.test(album.name) || COVER.test((album.artists || []).map(a => a.name).join(' '))) score -= 3;
-    if (album.album_type === 'album' || album.album_type === 'compilation') score += 1;
-    if ((album.total_tracks || 0) >= 10) score += 1;
-    return score;
+    if (!seen.size && lastError) throw lastError;
+    return [...seen.values()].sort((a, b) => b.score - a.score || (b.count || 0) - (a.count || 0));
   }
   async function autoPick(force = false) {
-    const id = st.titleId;
-    if (!id || !signedIn()) return;
-    if (!force && (!cfg.autoPick || titleCfg()?.tracks?.length || tried.has(id))) return;
-    tried.add(id);
-    setStatus('Looking for this series\' soundtrack on Spotify…');
+    const id = st.titleId, p = provider();
+    if (!id || (p === 'spotify' && !signedIn())) return;
+    const key = `${p}:${id}`;
+    if (!force && (!cfg.autoPick || titleCfg()?.tracks?.length || tried.has(key))) return;
+    tried.add(key);
+    st.results = []; st.resultsNote = '';
+    setStatus(`Looking for this series' soundtrack on ${PROVIDER_LABEL[p]}…`);
     const titles = [...new Set([st.titleName, ...(await altTitles(id))].filter(Boolean))].slice(0, 4);
-    const names = titles.map(norm);
-    const queries = [...new Set([`${titles[0]} original soundtrack`, ...titles.slice(1, 3).map(t => `${t} soundtrack`), `${titles[0]} OST`])];
-    const seen = new Map();
-    for (const q of queries) {
-      try {
-        const j = await api(`/search?${new URLSearchParams({ q, type: 'album', limit: '10' })}`);
-        for (const a of j.albums?.items || []) if (a && !seen.has(a.id)) seen.set(a.id, { a, s: scoreAlbum(a, names) });
-      } catch { /* try the next query */ }
-      if (st.titleId !== id) return;
+    let list;
+    try { list = await candidates(p, titles); }
+    catch (e) {
+      tried.delete(key);
+      setStatus(`${PROVIDER_LABEL[p]} search failed: ${e.message}${p === 'youtube' && /404|not found/i.test(e.message) ? '. Restart OmniReader to turn on YouTube search.' : ''}`);
+      return;
     }
-    const best = [...seen.values()].sort((x, y) => y.s - x.s || (y.a.total_tracks || 0) - (x.a.total_tracks || 0))[0];
-    if (!best || best.s < 5) { setStatus('Couldn\'t find a soundtrack automatically. Search or paste a link below.'); return; }
-    try {
-      await loadSource({ type: 'album', id: best.a.id });
-      setStatus(`Picked "${best.a.name}" automatically. Not right? Search below.`);
-      if (force && st.mood) playMood(st.mood);
-      else if (cfg.enabled && !st.manual) { st.lastPage = null; if (!cfg.auto) setMood('calm', false); }
-    } catch (e) { setStatus(e.message); }
+    if (st.titleId !== id || provider() !== p) return;
+    const good = list.filter(c => c.score >= (p === 'spotify' ? 5 : 4));
+    for (const best of good.slice(0, 3)) {
+      try {
+        await loadSource(p, best);
+        setStatus(`Picked "${titleCfg().source.name}" automatically.`);
+        if (st.playingMood || (cfg.enabled && !st.manual && !cfg.auto)) playMood(st.mood || 'calm');
+        st.lastPage = null;
+        return;
+      } catch { /* e.g. an empty YouTube playlist: try the next one */ }
+    }
+    st.results = list.slice(0, 6);
+    st.resultsNote = list.length ? 'Closest matches (score out of 7; 5+ is picked automatically):' : '';
+    setStatus(list.length
+      ? `No confident match on ${PROVIDER_LABEL[p]}. The official soundtrack may not be there; pick one of the closest results below, or try ${PROVIDER_LABEL[p === 'spotify' ? 'youtube' : 'spotify']}.`
+      : `Nothing came up on ${PROVIDER_LABEL[p]} for "${titles[0]}".`);
+  }
+
+  /* ---------- YouTube player ---------- */
+  let ytApiPromise = null, yt = null, ytIds = [];
+  const ytApi = () => ytApiPromise ||= new Promise((resolve, reject) => {
+    if (window.YT?.Player) { resolve(window.YT); return; }
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { prev?.(); resolve(window.YT); };
+    const s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = () => { ytApiPromise = null; reject(Error('The YouTube player could not load.')); };
+    document.head.appendChild(s);
+  });
+  async function ytPlayer() {
+    if (yt) return yt;
+    const YT = await ytApi();
+    corner.classList.toggle('has-yt', true);
+    corner.classList.toggle('om-hidden', false); // the player must be on screen to start
+    const box = document.createElement('div');
+    corner.querySelector('.om-np-video').replaceChildren(box);
+    yt = await new Promise(resolve => {
+      const p = new YT.Player(box, {
+        width: '240', height: '135', host: 'https://www.youtube-nocookie.com',
+        playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+        events: {
+          onReady: () => resolve(p),
+          onError: () => { try { p.nextVideo(); } catch { /* end of list */ } },
+          onStateChange: () => updateNow(),
+        },
+      });
+    });
+    return yt;
+  }
+  async function ytFade(p, to) {
+    const from = p.getVolume();
+    for (let i = 1; i <= 6; i++) { p.setVolume(Math.round(from + (to - from) * i / 6)); await sleep(70); }
   }
 
   /* ---------- playback ---------- */
   async function pickDevice() {
     const { devices } = await api('/me/player/devices');
     st.devices = devices || [];
-    const chosen = st.devices.find(d => d.id === cfg.deviceId) || st.devices.find(d => d.is_active) || st.devices.find(d => d.type === 'Computer') || st.devices[0];
-    return chosen || null;
+    return st.devices.find(d => d.id === cfg.deviceId) || st.devices.find(d => d.is_active) || st.devices.find(d => d.type === 'Computer') || st.devices[0] || null;
   }
-  async function fadeTo(dev, target) {
+  async function spotifyFade(dev, target) {
     if (!dev?.supports_volume) return;
     const from = dev.volume_percent ?? target;
     for (let i = 1; i <= 4; i++) {
@@ -196,28 +288,47 @@
     }
   }
   async function playMood(mood) {
-    const t = titleCfg();
+    const t = titleCfg(), p = provider();
     if (!cfg.enabled || !t?.tracks?.length) return;
     let pool = t.tracks.filter(x => x.mood === mood);
     if (!pool.length) pool = t.tracks.filter(x => x.mood === 'any');
     if (!pool.length) pool = t.tracks;
-    const uris = pool.map(x => x.uri).sort(() => Math.random() - 0.5);
+    const ids = pool.map(x => x.uri).sort(() => Math.random() - 0.5);
+    if (st.playingProvider && st.playingProvider !== p) await stopMusic();
     try {
-      const dev = await pickDevice();
-      if (!dev) { setStatus('Open Spotify on your PC or phone, then press ↻.'); return; }
-      const vol = dev.volume_percent;
-      if (st.playingMood && dev.is_active) await fadeTo(dev, Math.max(0, Math.round((vol ?? 60) * 0.25)));
-      await api(`/me/player/play?device_id=${dev.id}`, { method: 'PUT', body: JSON.stringify({ uris }) });
-      if (st.playingMood && vol != null) { await sleep(300); await fadeTo({ ...dev, volume_percent: Math.round(vol * 0.25) }, vol); }
-      st.playingMood = mood; st.lastSwitch = Date.now();
-      setStatus(`Playing ${MOOD_LABEL[mood] || mood} · ${dev.name}`);
+      if (p === 'spotify') {
+        const dev = await pickDevice();
+        if (!dev) { setStatus('Open Spotify on your PC or phone, then press ↻.'); return; }
+        const vol = dev.volume_percent;
+        if (st.playingMood && dev.is_active) await spotifyFade(dev, Math.max(0, Math.round((vol ?? 60) * 0.25)));
+        await api(`/me/player/play?device_id=${dev.id}`, { method: 'PUT', body: JSON.stringify({ uris: ids }) });
+        if (st.playingMood && vol != null) { await sleep(300); await spotifyFade({ ...dev, volume_percent: Math.round(vol * 0.25) }, vol); }
+        setStatus(`Playing ${MOOD_LABEL[mood] || mood} on ${dev.name}`);
+      } else {
+        const player = await ytPlayer();
+        const same = ids.length === ytIds.length && ids.every(i => ytIds.includes(i)) && player.getPlayerState?.() === 1;
+        if (!same) {
+          const vol = player.getVolume?.() || 70;
+          if (st.playingMood) await ytFade(player, Math.round(vol * 0.25));
+          ytIds = ids;
+          player.loadPlaylist(ids, 0);
+          player.setLoop(true);
+          if (st.playingMood) { await sleep(600); await ytFade(player, vol); }
+        }
+        setStatus(`Playing ${MOOD_LABEL[mood] || mood} on YouTube`);
+      }
+      st.playingMood = mood; st.playingProvider = p; st.lastSwitch = Date.now();
+      updateNow();
     } catch (e) {
       setStatus(e.reason === 'PREMIUM_REQUIRED' ? 'Spotify Premium is needed for playback control.' : e.message);
     }
   }
   async function stopMusic() {
-    st.playingMood = null;
-    try { await api('/me/player/pause', { method: 'PUT' }); } catch { /* nothing playing */ }
+    const was = st.playingProvider;
+    st.playingMood = null; st.playingProvider = null; st.now = null;
+    if (was === 'youtube' || yt) { try { yt?.pauseVideo(); } catch { /* not ready */ } }
+    if (was === 'spotify') { try { await api('/me/player/pause', { method: 'PUT' }); } catch { /* nothing playing */ } }
+    renderCorner(); render();
   }
   function setMood(mood, manual) {
     st.manual = manual;
@@ -226,6 +337,31 @@
     render();
     playMood(mood);
   }
+
+  /* ---------- now playing ---------- */
+  async function updateNow() {
+    const p = st.playingProvider || provider();
+    try {
+      if (p === 'youtube') {
+        if (!yt?.getVideoData) { st.now = null; }
+        else {
+          const d = yt.getVideoData(), src = titleCfg()?.source;
+          const playing = [1, 3].includes(yt.getPlayerState());
+          st.now = d?.title && (playing || st.playingMood) ? { track: d.title, by: d.author || '', album: src?.name || 'YouTube', link: sourceLink('youtube', src, d.video_id), linkLabel: src?.type === 'playlist' ? 'Open playlist on YouTube' : 'Open on YouTube' } : null;
+        }
+      } else if (signedIn()) {
+        const j = await api('/me/player');
+        const it = j?.item;
+        st.now = it && j.is_playing ? {
+          track: it.name, by: (it.artists || []).map(a => a.name).join(', '),
+          album: it.album?.name || '', link: it.album?.external_urls?.spotify || (it.album?.id ? `https://open.spotify.com/album/${it.album.id}` : ''),
+          linkLabel: 'Open album on Spotify',
+        } : null;
+      } else st.now = null;
+    } catch { /* keep the last value */ }
+    renderCorner(); render();
+  }
+  setInterval(() => { if (st.titleId && (st.playingMood || !panel.classList.contains('om-hidden'))) updateNow(); }, 5000);
 
   /* ---------- automatic mood ---------- */
   let worker = null, seq = 0;
@@ -245,8 +381,8 @@
     return new Promise((resolve, reject) => { pending.set(id, { resolve, reject }); worker.postMessage({ type: 'classify', id, src }); });
   }
   function currentPageSrc() {
-    const panel = document.documentElement.dataset.omPanelSrc;
-    if (panel && document.getElementById('om-pv')) return panel;
+    const pv = document.documentElement.dataset.omPanelSrc;
+    if (pv && document.getElementById('om-pv')) return pv;
     const v = document.querySelector('.reader .reader-viewport');
     if (!v) return null;
     const vr = v.getBoundingClientRect();
@@ -268,18 +404,16 @@
     classifying = true;
     try {
       const scores = await classify(src);
-      const t = titleCfg();
-      const base = t.baseline || (t.baseline = { ...PRIOR, n: 0 });
+      const rec = titleRec();
+      const base = rec.baseline || (rec.baseline = { ...PRIOR, n: 0 });
       st.history.push(Object.fromEntries(MOODS.map(m => [m, (scores[m] || 0) / Math.max(base[m], 0.03)])));
       if (st.history.length > WINDOW) st.history.shift();
-      // Learn this series' usual levels: quickly at first, then slowly.
-      const a = base.n < 20 ? 0.15 : 0.04;
+      const a = base.n < 20 ? 0.15 : 0.04;   // learn this series' usual levels: quickly at first, then slowly
       for (const m of MOODS) base[m] = base[m] * (1 - a) + (scores[m] || 0) * a;
       base.n++; save();
       const avg = Object.fromEntries(MOODS.map(m => [m, st.history.reduce((s, h) => s + h[m], 0) / st.history.length]));
-      // Calm is the default for ordinary pages; the other moods have to stand out.
       const [cand, lift] = MOODS.filter(m => m !== 'calm').map(m => [m, avg[m]]).sort((x, y) => y[1] - x[1])[0];
-      const top = lift >= STANDOUT ? cand : 'calm';
+      const top = lift >= STANDOUT ? cand : 'calm';   // calm is the default for ordinary pages
       st.detected = top === 'calm' ? 'Calm (nothing stands out)' : `${MOOD_LABEL[top]} (${lift.toFixed(1)}× usual)`;
       const due = !st.playingMood || Date.now() - st.lastSwitch > SWITCH_AFTER_MS;
       if (top !== st.mood && due) setMood(top, false); else render();
@@ -287,18 +421,23 @@
     finally { classifying = false; }
   }
   setInterval(autoTick, 1500);
+  // Without auto mood, start on calm once a soundtrack is available.
+  setInterval(() => {
+    if (cfg.enabled && !cfg.auto && !st.manual && !st.playingMood && titleCfg()?.tracks?.length && (provider() === 'youtube' || signedIn())) setMood('calm', false);
+  }, 3000);
 
   /* ---------- UI ---------- */
   const css = `
   #om-mu-btn{font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:999px;padding:8px 14px;cursor:pointer;box-shadow:0 4px 16px #0004}
   #om-mu-btn.on{border-color:#1db954}
-  #om-mu-btn.om-hidden,#om-mu.om-hidden{display:none}
+  #om-mu-btn.om-hidden,#om-mu.om-hidden,#om-np.om-hidden{display:none}
   #om-mu{width:340px;box-sizing:border-box;font:13px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:14px;padding:14px;box-shadow:0 10px 40px #0006}
   #om-mu h3{margin:0 0 8px;font-size:14px}
   #om-mu h4{margin:14px 0 6px;font-size:12px;color:var(--r-muted,#a2a39e);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
   #om-mu p{margin:6px 0;line-height:1.45;color:var(--r-muted,#a2a39e)}
   #om-mu ol{margin:6px 0 6px 18px;padding:0;line-height:1.5;color:var(--r-muted,#a2a39e)}
   #om-mu code{background:#0004;padding:1px 5px;border-radius:4px;color:var(--r-text,#e9e5dd);user-select:all}
+  #om-mu a{color:var(--r-accent,#c8dd9b)}
   #om-mu input[type=text],#om-mu select{width:100%;box-sizing:border-box;font:inherit;color:inherit;background:#0003;border:1px solid var(--r-border,#ffffff22);border-radius:8px;padding:7px 9px;margin:4px 0}
   #om-mu button{font:inherit;color:inherit;background:#0003;border:1px solid var(--r-border,#ffffff22);border-radius:8px;padding:6px 10px;cursor:pointer;margin:2px 2px 2px 0}
   #om-mu button:hover{border-color:var(--r-accent,#c8dd9b)}
@@ -308,7 +447,18 @@
   #om-mu .tr span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #om-mu .tr select{margin:0;padding:4px 6px}
   #om-mu .status{color:var(--r-text,#e9e5dd)}
-  #om-mu label.chk{display:flex;gap:8px;align-items:center;margin:6px 0;color:var(--r-text,#e9e5dd)}`;
+  #om-mu .now{margin-top:12px;padding-top:10px;border-top:1px solid var(--r-border,#ffffff22)}
+  #om-mu .now b{color:var(--r-text,#e9e5dd)}
+  #om-mu label.chk{display:flex;gap:8px;align-items:center;margin:6px 0;color:var(--r-text,#e9e5dd)}
+  #om-np{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:calc(92px + env(safe-area-inset-bottom));z-index:1003;max-width:min(360px,calc(100vw - 32px));font:12px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:12px;padding:8px 10px;box-shadow:0 4px 16px #0005}
+  #om-np .om-np-video{display:none;margin-bottom:6px;border-radius:8px;overflow:hidden;line-height:0}
+  #om-np.has-yt .om-np-video{display:block}
+  #om-np .om-np-video iframe{width:240px;height:135px;border:0}
+  #om-np .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #om-np .a{opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #om-np a{color:inherit;text-decoration:none}
+  #om-np a:hover{text-decoration:underline}
+  body:has(.reader-panel-backdrop) #om-np{display:none}`;
   const style = document.createElement('style');
   style.textContent = css;
   document.head.appendChild(style);
@@ -317,31 +467,46 @@
   btn.id = 'om-mu-btn'; btn.type = 'button'; btn.className = 'om-hidden'; btn.textContent = '♪ Music';
   const panel = document.createElement('div');
   panel.id = 'om-mu'; panel.className = 'om-pop om-hidden';
-  for (const el of [btn, panel]) for (const t of ['click', 'pointerdown', 'touchstart', 'wheel']) el.addEventListener(t, e => e.stopPropagation());
-  btn.addEventListener('click', () => { if (!panel.classList.toggle('om-hidden')) window.omDock?.opened('music'); render(); });
+  // The corner card is always in the page once music is set up, so YouTube's player keeps running.
+  const corner = document.createElement('div');
+  corner.id = 'om-np'; corner.className = 'om-hidden';
+  corner.innerHTML = '<div class="om-np-video"></div><div class="om-np-text"></div>';
+  for (const el of [btn, panel, corner]) for (const t of ['click', 'pointerdown', 'touchstart', 'wheel']) el.addEventListener(t, e => e.stopPropagation());
+  btn.addEventListener('click', () => { if (!panel.classList.toggle('om-hidden')) { window.omDock?.opened('music'); updateNow(); } render(); });
   window.omDock?.onOther('music', () => panel.classList.toggle('om-hidden', true));
 
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   function setStatus(s) { st.status = s; render(); }
+
+  function renderCorner() {
+    const inReader = !!st.titleId;
+    const show = inReader && (!!st.now || (st.playingProvider === 'youtube'));
+    corner.classList.toggle('om-hidden', !show);
+    const n = st.now;
+    corner.querySelector('.om-np-text').innerHTML = n
+      ? `<div class="t" title="${esc(n.track)}">♪ ${esc(n.track)}</div><div class="a">${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noreferrer" title="${esc(n.linkLabel)}">${esc(n.album)}</a>` : esc(n.album)}${n.by ? ` · ${esc(n.by)}` : ''}</div>`
+      : '<div class="a">Loading…</div>';
+  }
 
   function render() {
     btn.classList.toggle('on', !!st.playingMood);
     btn.textContent = st.playingMood ? `♪ ${MOOD_LABEL[st.playingMood]}` : '♪ Music';
     if (panel.classList.contains('om-hidden')) return;
-    const t = titleCfg();
-    let h = `<h3>Soundtrack</h3>`;
+    const p = provider(), t = titleCfg();
+    let h = `<h3>Soundtrack</h3><div class="row">${['spotify', 'youtube'].map(x => `<button data-provider="${x}" class="${p === x ? 'sel' : ''}">${PROVIDER_LABEL[x]}</button>`).join('')}</div>`;
     const err = sessionStorage.getItem('omnireader:spotify-error');
     if (err) h += `<p class="status">${esc(err)}</p>`;
-    if (!signedIn()) {
+    if (p === 'spotify' && !signedIn()) {
       h += `<p>Plays music through your Spotify app (Premium). One-time setup:</p>
       <ol><li>Open <b>developer.spotify.com/dashboard</b>, sign in and choose <b>Create app</b>.</li>
       <li>Any name and description. Redirect URI: <code>${esc(REDIRECT)}</code></li>
       <li>Tick <b>Web API</b>, save, then copy the <b>Client ID</b>.</li></ol>
       <input type="text" data-k="clientId" placeholder="Spotify Client ID" value="${esc(cfg.clientId)}">
       <div class="row"><button data-a="connect">Connect Spotify</button></div>
-      <p>Open OmniReader at <code>${esc(location.origin)}</code> when connecting, the same address as the redirect URI.</p>`;
+      <p>Open OmniReader at <code>${esc(location.origin)}</code> when connecting, the same address as the redirect URI. Or choose YouTube above, which needs no account.</p>`;
       panel.innerHTML = h; return;
     }
+    if (p === 'youtube') h += `<p>Plays in a small YouTube player in the bottom-left corner. YouTube may show ads, and some videos can't be played outside YouTube; those are skipped.</p>`;
     h += `<label class="chk"><input type="checkbox" data-k="enabled" ${cfg.enabled ? 'checked' : ''}> Play music while reading</label>
     <label class="chk"><input type="checkbox" data-k="autoPick" ${cfg.autoPick ? 'checked' : ''}> Find each series' soundtrack automatically</label>
     <label class="chk"><input type="checkbox" data-k="auto" ${cfg.auto ? 'checked' : ''}> Follow the mood of the pages automatically</label>`;
@@ -350,19 +515,26 @@
     if (st.detected && cfg.auto) h += `<p>Pages look: ${esc(st.detected)}${st.manual ? ' (auto paused, you picked a mood)' : ''}</p>`;
     if (st.modelNote) h += `<p>${esc(st.modelNote)}</p>`;
     if (st.status) h += `<p class="status">${esc(st.status)}</p>`;
-    h += `<h4>Playing on</h4><div class="row" style="flex-wrap:nowrap"><select data-k="deviceId"><option value="">Automatic</option>${st.devices.map(d => `<option value="${esc(d.id)}" ${d.id === cfg.deviceId ? 'selected' : ''}>${esc(d.name)} (${esc(d.type)})</option>`).join('')}</select><button data-a="devices" title="Refresh devices">↻</button></div>`;
+    if (p === 'spotify') h += `<h4>Playing on</h4><div class="row" style="flex-wrap:nowrap"><select data-k="deviceId"><option value="">Automatic</option>${st.devices.map(d => `<option value="${esc(d.id)}" ${d.id === cfg.deviceId ? 'selected' : ''}>${esc(d.name)} (${esc(d.type)})</option>`).join('')}</select><button data-a="devices" title="Refresh devices">↻</button></div>`;
     h += `<h4>${esc(st.titleName || 'This series')}</h4>`;
-    if (t?.source) h += `<p>${esc(t.source.name)} · ${t.tracks.length} tracks</p>`;
-    h += `<input type="text" data-k="link" placeholder="Paste a Spotify album or playlist link">
-      <div class="row"><button data-a="auto-pick">Find soundtrack automatically</button><button data-a="use-link">Use link</button><button data-a="search">Search Spotify for "${esc(st.titleName || 'soundtrack')} soundtrack"</button></div>`;
+    if (t?.source) h += `<p>${t.source.type === 'album' ? 'Album' : t.source.type === 'playlist' ? 'Playlist' : 'Video'}: <b>${esc(t.source.name)}</b>${t.source.by ? ` by ${esc(t.source.by)}` : ''} · ${t.tracks.length} track${t.tracks.length === 1 ? '' : 's'}</p>`;
+    else h += `<p>No soundtrack chosen on ${PROVIDER_LABEL[p]} yet.</p>`;
+    h += `<input type="text" data-k="link" placeholder="Paste a ${p === 'spotify' ? 'Spotify album or playlist' : 'YouTube playlist or video'} link">
+      <div class="row"><button data-a="auto-pick">Find soundtrack automatically</button><button data-a="use-link">Use link</button><button data-a="search">Search ${PROVIDER_LABEL[p]}</button></div>`;
     if (st.searching) h += `<p>Searching…</p>`;
-    for (const [i, r] of st.results.entries()) h += `<div class="tr"><span title="${esc(r.name)}">${esc(r.name)} <small>(${esc(r.type)}${r.by ? ', ' + esc(r.by) : ''})</small></span><button data-pick="${i}">Use</button></div>`;
-    if (t?.tracks?.length) {
+    if (st.resultsNote) h += `<p>${esc(st.resultsNote)}</p>`;
+    for (const [i, r] of st.results.entries()) h += `<div class="tr"><span title="${esc(r.name)}${r.by ? ' · ' + esc(r.by) : ''}">${esc(r.name)} <small>(${esc(r.type)}${r.count ? `, ${r.count}` : ''}${r.by ? ', ' + esc(r.by) : ''}${r.score != null ? `, score ${r.score}` : ''})</small></span><button data-pick="${i}">Use</button></div>`;
+    if (t?.tracks?.length > 1) {
       h += `<h4>Track moods</h4><p>Guessed from track names. Fix any that feel wrong; "Any" plays for every mood.</p>`;
       for (const [i, tr] of t.tracks.entries())
         h += `<div class="tr"><span title="${esc(tr.name)}">${esc(tr.name)}</span><select data-track="${i}">${['any', ...MOODS].map(m => `<option value="${m}" ${tr.mood === m ? 'selected' : ''}>${MOOD_LABEL[m]}</option>`).join('')}</select></div>`;
     }
-    h += `<div class="row" style="margin-top:10px"><button data-a="disconnect">Disconnect Spotify</button></div>`;
+    const n = st.now;
+    const albumLink = n?.link || (t?.source ? sourceLink(p, t.source) : '');
+    h += `<div class="now"><h4 style="margin-top:0">Now playing</h4>${n
+      ? `<p><b>${esc(n.track)}</b>${n.by ? ` · ${esc(n.by)}` : ''}<br>from <b>${esc(n.album)}</b></p>`
+      : '<p>Nothing playing.</p>'}${albumLink ? `<p><a href="${esc(albumLink)}" target="_blank" rel="noreferrer">${esc(n?.linkLabel || (p === 'spotify' ? `Open ${t?.source?.type || 'album'} on Spotify` : 'Open on YouTube'))} ↗</a></p>` : ''}</div>`;
+    if (p === 'spotify') h += `<div class="row" style="margin-top:6px"><button data-a="disconnect">Disconnect Spotify</button></div>`;
     const typed = panel.querySelector('[data-k=link]')?.value || '';
     const focused = document.activeElement?.dataset?.k === 'link';
     panel.innerHTML = h;
@@ -372,7 +544,7 @@
 
   panel.addEventListener('change', e => {
     const k = e.target.dataset.k, tr = e.target.dataset.track;
-    if (k === 'autoPick') { cfg.autoPick = e.target.checked; save(); if (cfg.autoPick) { tried.delete(st.titleId); autoPick(); } render(); }
+    if (k === 'autoPick') { cfg.autoPick = e.target.checked; save(); if (cfg.autoPick) { tried.delete(`${provider()}:${st.titleId}`); autoPick(); } render(); }
     else if (k === 'enabled' || k === 'auto') {
       cfg[k] = e.target.checked; save();
       if (k === 'enabled' && !cfg.enabled) stopMusic();
@@ -380,33 +552,49 @@
       render();
     } else if (k === 'deviceId') { cfg.deviceId = e.target.value; save(); }
     else if (k === 'clientId') { cfg.clientId = e.target.value.trim(); save(); }
-    else if (tr != null) { const t = titleCfg(); t.tracks[Number(tr)].mood = e.target.value; save(); }
+    else if (tr != null) { titleCfg().tracks[Number(tr)].mood = e.target.value; save(); }
   });
   panel.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;
     sessionStorage.removeItem('omnireader:spotify-error');
-    const a = b.dataset.a;
+    const a = b.dataset.a, p = provider();
     try {
-      if (b.dataset.mood) setMood(b.dataset.mood, true);
-      else if (b.dataset.pick != null) { const r = st.results[Number(b.dataset.pick)]; st.results = []; setStatus('Loading tracks…'); await loadSource(r); setStatus(''); if (st.mood) playMood(st.mood); }
+      if (b.dataset.provider) {
+        if (b.dataset.provider === p) return;
+        const resume = st.mood && st.playingMood;
+        await stopMusic();
+        cfg.provider = b.dataset.provider; save();
+        st.results = []; st.resultsNote = ''; st.status = '';
+        render();
+        if (titleCfg()?.tracks?.length) { if (resume) playMood(st.mood); } else autoPick();
+      } else if (b.dataset.mood) setMood(b.dataset.mood, true);
+      else if (b.dataset.pick != null) {
+        const r = st.results[Number(b.dataset.pick)]; st.results = []; st.resultsNote = '';
+        setStatus('Loading tracks…'); await loadSource(p, r); setStatus(''); playMood(st.mood || 'calm');
+      }
       else if (a === 'connect') { cfg.clientId = panel.querySelector('[data-k=clientId]').value.trim(); save(); await connect(); }
-      else if (a === 'auto-pick') { st.results = []; await autoPick(true); }
+      else if (a === 'auto-pick') await autoPick(true);
       else if (a === 'resume-auto') { st.manual = false; st.lastPage = null; render(); }
-      else if (a === 'pause') { st.mood = null; st.manual = true; await stopMusic(); render(); }
+      else if (a === 'pause') { st.mood = null; st.manual = true; await stopMusic(); }
       else if (a === 'devices') { await pickDevice(); render(); }
       else if (a === 'disconnect') { await stopMusic(); token = {}; saveToken(); render(); }
       else if (a === 'use-link') {
-        const src = parseSpotifyLink(panel.querySelector('[data-k=link]').value);
-        if (!src) { setStatus('That is not a Spotify album or playlist link.'); return; }
-        setStatus('Loading tracks…'); await loadSource(src); setStatus(''); if (st.mood) playMood(st.mood);
+        const src = parseLink(panel.querySelector('[data-k=link]').value);
+        if (!src || src.p !== p) { setStatus(`That isn't a ${PROVIDER_LABEL[p]} ${p === 'spotify' ? 'album or playlist' : 'playlist or video'} link.`); return; }
+        setStatus('Loading tracks…'); await loadSource(p, src); setStatus(''); playMood(st.mood || 'calm');
       } else if (a === 'search') {
-        st.searching = true; st.results = []; render();
+        st.searching = true; st.results = []; st.resultsNote = ''; render();
         const q = `${st.titleName} soundtrack`;
-        const j = await api(`/search?${new URLSearchParams({ q, type: 'album,playlist', limit: '10' })}`);
-        st.results = [
-          ...(j.albums?.items || []).filter(Boolean).map(x => ({ type: 'album', id: x.id, name: x.name, by: x.artists?.map(a => a.name).join(', ') })),
-          ...(j.playlists?.items || []).filter(Boolean).map(x => ({ type: 'playlist', id: x.id, name: x.name, by: x.owner?.display_name })),
-        ];
+        if (p === 'spotify') {
+          const j = await api(`/search?${new URLSearchParams({ q, type: 'album,playlist', limit: '10' })}`);
+          st.results = [
+            ...(j.albums?.items || []).filter(Boolean).map(x => ({ type: 'album', id: x.id, name: x.name, by: x.artists?.map(a => a.name).join(', '), count: x.total_tracks })),
+            ...(j.playlists?.items || []).filter(Boolean).map(x => ({ type: 'playlist', id: x.id, name: x.name, by: x.owner?.display_name })),
+          ];
+        } else {
+          const j = await local(`/api/yt/search?${new URLSearchParams({ q: `${st.titleName} OST` })}`);
+          st.results = (j.items || []).slice(0, 12);
+        }
         st.searching = false; render();
       }
     } catch (err) { st.searching = false; setStatus(err.message); }
@@ -430,26 +618,23 @@
     if ((t?.id || null) !== st.titleId) {
       const had = st.playingMood;
       st.titleId = t?.id || null; st.titleName = t?.name || ''; st.mood = null; st.manual = false;
-      st.history = []; st.lastPage = null; st.results = []; st.detected = '';
+      st.history = []; st.lastPage = null; st.results = []; st.resultsNote = ''; st.detected = ''; st.status = '';
       if (had) stopMusic();
-      render();
+      renderCorner(); render();
     } else if (t && t.name && !st.titleName) { st.titleName = t.name; render(); }
     if (st.titleId && st.titleName) autoPick();
     if (reader && reader !== lastReader) {
       lastReader = reader;
       const cs = getComputedStyle(reader);
-      for (const v of ['--r-surface', '--r-border', '--r-text', '--r-muted', '--r-accent']) { btn.style.setProperty(v, cs.getPropertyValue(v)); panel.style.setProperty(v, cs.getPropertyValue(v)); }
+      for (const v of ['--r-surface', '--r-border', '--r-text', '--r-muted', '--r-accent']) for (const el of [btn, panel, corner]) el.style.setProperty(v, cs.getPropertyValue(v));
     }
     btn.style.opacity = reader?.classList.contains('reader-controls-hidden') && !st.playingMood ? '0.35' : '1';
   }
-  // Start playing when a reader with a soundtrack opens and auto mood is off.
-  setInterval(() => {
-    if (cfg.enabled && !cfg.auto && !st.manual && !st.playingMood && titleCfg()?.tracks?.length && signedIn()) setMood('calm', false);
-  }, 3000);
 
   async function start() {
     if (await finishSignIn()) return;
     if (window.omDock) { window.omDock.add(panel, 0); window.omDock.add(btn, 1); } else document.body.append(btn, panel);
+    document.body.appendChild(corner);
     sync();
     new MutationObserver(sync).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     if (signedIn()) pickDevice().catch(() => {});
