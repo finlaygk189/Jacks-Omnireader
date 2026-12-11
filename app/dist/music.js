@@ -15,10 +15,10 @@
   const PROVIDER_LABEL = { spotify: 'Spotify', youtube: 'YouTube' };
   // Guessing a track's mood from its title (English and common Japanese OST words).
   const GUESS = {
-    romantic: /love|heart|kiss|date|blush|sweet|romance|confess|tender|feeling|honey|darling|girlfriend|boyfriend|together|aquarium|picture|beautiful|precious|恋|愛|好き|告白|デート|ときめ/i,
-    comedy: /comic|funny|panic|silly|chaos|crazy|hurry|oops|trouble|\bfun\b|playful|gag|clumsy|mischie|cheer|happy|lively|bright|excit|party|hooray|what\?!|!{2,}|ドタバタ|コミカル|楽し|元気|ワクワク/i,
-    tense: /battle|fight|crisis|danger|tension|chase|serious|threat|storm|rush|action|showdown|shock|suspense|worst|anxi|unease|uneasy|doubt|conflict|dilemma|despair|enemy|rival|confront|secret|緊張|ピンチ|不穏|危機|対決|戦/i,
-    sad: /sad|tear|cry|alone|lonel|farewell|goodbye|memor|rain|regret|pain|sorrow|loss|future|past|melanchol|wish|apart|distance|miss you|悲し|涙|切な|別れ|想い出|思い出|寂し/i,
+    romantic: /love|heart|kiss|date|blush|sweet|romance|confess|tender|feeling|honey|darling|girlfriend|boyfriend|together|aquarium|picture|beautiful|precious|like you|want to tell|who she|blushing|summer|spring has come|恋|愛|好き|告白|デート|ときめ/i,
+    comedy: /comic|funny|panic|silly|chaos|crazy|hurry|oops|trouble|\bfun\b|playful|gag|clumsy|mischie|cheer|happy|lively|bright|excit|party|hooray|what\?!|!{2,}|yeah|awesome|idiot|strongest|jealous|come on|show us|\bspy\b|lucky|sukebe|guitar|money|baby|new year|ドタバタ|コミカル|楽し|元気|ワクワク/i,
+    tense: /battle|fight|crisis|danger|tension|chase|serious|threat|storm|rush|action|showdown|shock|suspense|worst|anxi|unease|uneasy|doubt|conflict|dilemma|despair|enemy|rival|confront|secret|\bvs\b|attack|what will happen|緊張|ピンチ|不穏|危機|対決|戦/i,
+    sad: /sad|tear|cry|alone|lonel|farewell|goodbye|memor|rain|regret|pain|sorrow|loss|future|past|melanchol|wish|apart|distance|miss you|it's over|used to be|don't know|wonder|i did it|悲し|涙|切な|別れ|想い出|思い出|寂し/i,
     calm: /daily|morning|calm|peace|everyday|life|walk|cafe|café|town|quiet|relax|breeze|home|afternoon|sunny|school|days|stroll|gentle|warm|日常|穏やか|のんびり|朝/i,
   };
   const SWITCH_AFTER_MS = 40_000;   // minimum time on a mood before auto mode changes it
