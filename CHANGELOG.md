@@ -4,6 +4,10 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 
 ## 2026-12-11 (evening)
 
+### Tidier reader buttons and automatic soundtracks
+- Autoscroll, Panels and Music sit in one stack in the bottom-right corner. Pop-ups open above the buttons instead of covering them, only one is open at a time, and the stack hides while the chapter list or reader settings are open.
+- Soundtracks are found automatically: OmniReader searches Spotify for the series' official soundtrack under its English and Japanese titles and skips covers, piano and lo-fi versions. You can turn this off or pick a different album in the Music panel.
+
 ### Soundtrack while reading
 - New ♪ Music button in the comic reader that plays a series' soundtrack through your own Spotify app (Premium needed, nothing else to pay for).
 - Pick the soundtrack from a Spotify search or paste an album/playlist link. Tracks are sorted into calm, comedy, romantic, tense and sad by their names, and you can change any of them.
