@@ -70,7 +70,7 @@ export const preferencesSchema = z.object({
   direction: z.enum(['ltr', 'rtl']),
   novelDirection: z.enum(['ltr', 'rtl']).optional(),
   fit: z.enum(['width', 'height', 'original']),
-  zoom: z.number().min(25).max(400),
+  zoom: z.number().min(25).max(800),
   pageGap: z.number().min(0).max(100),
   autoNext: z.boolean(),
   novelFallback: z.boolean().optional(),
