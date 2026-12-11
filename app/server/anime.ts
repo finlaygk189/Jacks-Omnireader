@@ -153,11 +153,17 @@ export function animeRoutes(db: DB) {
     const watched = progress - (before?.progress ?? 0);
     if (watched > 0) db.prepare(`INSERT INTO jacks_watch_log VALUES(?,?,?,?,?) ON CONFLICT(user_id,day,media_id) DO UPDATE SET
       episodes=episodes+excluded.episodes,minutes=minutes+excluded.minutes`).run(uid(req), input.day, mediaId, watched, watched * (input.media.duration || 24));
+    // Going back (a mis-click) takes the episodes off today's count again.
+    if (watched < 0) db.prepare(`UPDATE jacks_watch_log SET episodes=MAX(0,episodes+?),minutes=MAX(0,minutes+?) WHERE user_id=? AND day=? AND media_id=?`)
+      .run(watched, watched * (input.media.duration || 24), uid(req), input.day, mediaId);
     res.json({ entry: row(db.prepare('SELECT * FROM jacks_anime_list WHERE user_id=? AND media_id=?').get(uid(req), mediaId)) });
   });
   router.delete('/list/:id', (req, res) => {
     const mediaId = z.coerce.number().int().positive().parse(req.params.id);
     db.prepare('DELETE FROM jacks_anime_list WHERE user_id=? AND media_id=?').run(uid(req), mediaId);
+    // Removing a show the same day you added episodes undoes today's count for it.
+    const today = day.safeParse(req.query.day);
+    if (today.success) db.prepare('DELETE FROM jacks_watch_log WHERE user_id=? AND day=? AND media_id=?').run(uid(req), today.data, mediaId);
     res.json({ ok: true });
   });
   // Bring in an AniList list. The newer side wins; imports never count as watch time.

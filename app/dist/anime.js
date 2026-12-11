@@ -21,8 +21,8 @@
   css.textContent = `
     .om-an h1{font-size:28px;margin:4px 0 14px}
     .om-an .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:22px}
-    .om-an .search{flex:1;min-width:220px;display:flex;align-items:center;gap:8px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface)}
-    .om-an .search input{flex:1;border:0;background:none;color:var(--text);font:inherit;font-size:14px;padding:12px 0;outline:none}
+    .om-an .om-q{flex:1;min-width:220px;display:flex;flex-direction:row;align-items:center;gap:8px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);height:44px;box-sizing:border-box}
+    .om-an .om-q svg{flex:none;color:var(--muted)}.om-an .om-q input{flex:1;min-width:0;height:100%;border:0!important;background:none!important;box-shadow:none!important;color:var(--text);font:inherit;font-size:14px;padding:0!important;margin:0;outline:none;text-align:left}
     .om-an .pills{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--border);border-radius:999px;background:var(--surface)}
     .om-an .pills a,.om-an .pills button{border:0;background:none;padding:7px 14px;border-radius:999px;color:var(--muted);font:inherit;font-size:13px;font-weight:600;text-decoration:none;cursor:pointer}
     .om-an .pills .on{background:var(--accent-soft);color:var(--accent)}
@@ -40,10 +40,10 @@
     .om-an .card .cv{position:relative;aspect-ratio:2/3;border-radius:9px;overflow:hidden;background:var(--surface-raised);border:1px solid var(--border-subtle)}
     .om-an .card img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s}
     .om-an .card:hover img{transform:scale(1.04)}
-    .om-an .card .chip{position:absolute;left:7px;top:7px;padding:2px 7px;border-radius:5px;background:#000b;color:#fff;font-size:10px;font-weight:700;letter-spacing:.03em}
+    .om-an .card .chip{position:absolute;left:7px;top:7px;white-space:nowrap;padding:2px 7px;border-radius:5px;background:#000b;color:#fff;font-size:10px;font-weight:700;letter-spacing:.03em}
     .om-an .card .prog{position:absolute;left:0;right:0;bottom:0;height:4px;background:#0008}
     .om-an .card .prog i{display:block;height:100%;background:var(--accent)}
-    .om-an .card .air{position:absolute;right:7px;top:7px;padding:2px 7px;border-radius:5px;background:var(--accent);color:#0b0c0e;font-size:10px;font-weight:700}
+    .om-an .card .air{position:absolute;right:7px;bottom:10px;white-space:nowrap;padding:2px 7px;border-radius:5px;background:var(--accent);color:#0b0c0e;font-size:10px;font-weight:700}
     .om-an .card h3{font-size:13px;margin:8px 0 2px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
     .om-an .card p{margin:0;color:var(--muted);font-size:12px}
     .om-an .empty,.om-an .note{color:var(--muted);font-size:13px}
@@ -145,7 +145,7 @@
     return entry;
   }
   async function removeEntry(media, note) {
-    await api(`/api/anime/list/${media.id}`, { method: 'DELETE' });
+    await api(`/api/anime/list/${media.id}?day=${window.omViews.today()}`, { method: 'DELETE' });
     (await getList()).delete(media.id);
     if (await anilistOn()) api(`/api/anilist/anime-entry/${media.id}`, { method: 'DELETE' }).then(() => note?.('Removed here and on AniList')).catch(e => note?.('Removed here. AniList: ' + e.message));
     else note?.('Removed from your list');
@@ -173,13 +173,13 @@
   function header(root, path, params, onSearch) {
     const q = params.get('q') || '';
     root.insertAdjacentHTML('beforeend', `<div class="om-switch"><a href="/" data-go>Manga &amp; novels</a><a class="on" href="/#/anime" data-go>Anime</a></div><span class="eyebrow">WATCH</span><h1>Anime</h1>
-      <div class="bar"><label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-        <input type="search" placeholder="Search anime…" value="${esc(q)}" aria-label="Search anime"></label>
+      <div class="bar"><div class="om-q"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="search" placeholder="Search anime…" value="${esc(q)}" aria-label="Search anime"></div>
         <div class="pills"><a href="/#/anime" data-go class="${!path && !q ? 'on' : ''}">Discover</a><a href="/#/anime/list" data-go class="${path === 'list' ? 'on' : ''}">My list</a></div></div>
       <details class="svc"><summary>My streaming services: ${esc(prefs.services.join(', ') || 'none')}</summary>
         <div class="services">${SERVICES.map(s => `<label><input type="checkbox" value="${esc(s)}" ${prefs.services.includes(s) ? 'checked' : ''}>${esc(s)}</label>`).join('')}</div>
         <p class="note">Shows on these come first under "Where to watch".</p></details>`);
-    const input = root.querySelector('.search input');
+    const input = root.querySelector('.om-q input');
     let timer;
     input.addEventListener('input', () => {
       clearTimeout(timer);
@@ -290,6 +290,8 @@
     const related = (m.relations?.edges || []).filter(e => e.node.type === 'ANIME' && ['SEQUEL', 'PREQUEL', 'SIDE_STORY', 'PARENT', 'SPIN_OFF', 'ALTERNATIVE'].includes(e.relationType));
     const recs = (m.recommendations?.nodes || []).map(n => n.mediaRecommendation).filter(Boolean);
     const eps = (m.streamingEpisodes || []).map(e => ({ ...e, n: episodeOf(e.title) })).sort((a, b) => (a.n ?? 9999) - (b.n ?? 9999));
+    // AniList sometimes numbers a later season's episodes from the series start; those can't map to progress here.
+    if (m.episodes && eps.some(e => e.n > m.episodes)) for (const e of eps) e.n = undefined;
     const statusText = { FINISHED: 'Finished', RELEASING: 'Airing', NOT_YET_RELEASED: 'Not yet aired', CANCELLED: 'Cancelled', HIATUS: 'On hiatus' }[m.status] || '';
 
     root.innerHTML = `
