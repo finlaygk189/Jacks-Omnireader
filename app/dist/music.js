@@ -109,6 +109,7 @@
   function sourceLink(p, src, videoId) {
     if (!src) return '';
     if (p === 'spotify') return `https://open.spotify.com/${src.type}/${src.id}`;
+    if (src.type === 'search') return videoId ? `https://www.youtube.com/watch?v=${videoId}` : `https://www.youtube.com/results?search_query=${encodeURIComponent(src.id)}`;
     if (src.type === 'playlist') return videoId ? `https://www.youtube.com/watch?v=${videoId}&list=${src.id}` : `https://www.youtube.com/playlist?list=${src.id}`;
     return `https://www.youtube.com/watch?v=${src.id}`;
   }
@@ -143,8 +144,18 @@
         }
       }
     } else if (src.type === 'playlist') {
-      const pl = await local(`/api/yt/playlist/${encodeURIComponent(src.id)}`);
-      name = pl.name || name; tracks = pl.tracks.map(t => ({ uri: t.id, name: t.name }));
+      let pl = null;
+      try { pl = await local(`/api/yt/playlist/${encodeURIComponent(src.id)}`); } catch { /* fall back below */ }
+      name = pl?.name || name;
+      tracks = (pl?.tracks || []).map(t => ({ uri: t.id, name: t.name }));
+      // Couldn't read the track list (YouTube's embedded player won't play a playlist by id),
+      // so use the top soundtrack videos for the series instead.
+      if (!tracks.length) {
+        const q = `${st.titleName} OST`;
+        const j = await local(`/api/yt/search?${new URLSearchParams({ q })}`);
+        tracks = (j.items || []).filter(i => i.type === 'video' && !NOT_MUSIC.test(i.name) && !COVER.test(i.name)).slice(0, 20).map(i => ({ uri: i.id, name: i.name }));
+        if (tracks.length) { name = `YouTube results for "${q}"`; src = { ...src, type: 'search', id: q, by: '' }; }
+      }
     } else {
       tracks = [{ uri: src.id, name: name || 'YouTube video' }];
     }
@@ -163,6 +174,8 @@
   const norm = s => String(s || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, '');
   const OST = /soundtrack|\bo\.?s\.?t\b|original|サウンドトラック|サントラ|\bbgm\b|music collection|score/i;
   const COVER = /karaoke|cover|piano|lo-?fi|tribute|8-?bit|music box|orgel|remix|nightcore|slowed|reverb|instrumental versions?|meditation|relax|reaction/i;
+  // Episode uploads, explainers and the like aren't soundtracks even if they mention 'OST'.
+  const NOT_MUSIC = /episode|full series|complete series|explanation|explained|recap|reaction|review|\bamv\b|\[?english sub|\bdub(bed)?\b|trailer|\bpv\b/i;
   const tried = new Set();
   async function altTitles(id) {
     try { const j = await local(`/api/titles/${encodeURIComponent(id)}?language=en`); return [j.title?.title, ...(j.title?.altTitles || [])].filter(Boolean); }
@@ -174,6 +187,7 @@
     if (names.some(x => x.length >= 3 && n.includes(x))) s += 3;
     if (OST.test(item.name)) s += 2;
     if (COVER.test(item.name) || COVER.test(item.by || '')) s -= 3;
+    if (NOT_MUSIC.test(item.name)) s -= 4;
     if (item.kind === 'album' || item.kind === 'compilation') s += 1;
     if ((item.count || 0) >= 10) s += 1;
     return s;
@@ -182,7 +196,7 @@
     const names = titles.map(norm);
     const seen = new Map();
     let lastError = null;
-    const add = it => { if (it.id && !seen.has(it.id)) seen.set(it.id, { ...it, score: score(it, names) }); };
+    const add = it => { if (it.id && !seen.has(it.id)) seen.set(it.id, { ...it, score: score(it, names), rank: seen.size }); };
     if (p === 'spotify') {
       const qs = [...new Set([`${titles[0]} original soundtrack`, `${titles[0]} soundtrack`, ...titles.slice(1, 3).map(t => `${t} soundtrack`), `${titles[0]} OST`])];
       for (const q of qs) {
@@ -201,7 +215,8 @@
       }
     }
     if (!seen.size && lastError) throw lastError;
-    return [...seen.values()].sort((a, b) => b.score - a.score || (b.count || 0) - (a.count || 0));
+    // Ties go to the search engine's own order (more relevant first).
+    return [...seen.values()].sort((a, b) => b.score - a.score || a.rank - b.rank);
   }
   async function autoPick(force = false) {
     const id = st.titleId, p = provider();
@@ -262,12 +277,42 @@
         playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
         events: {
           onReady: () => resolve(p),
-          onError: () => { try { p.nextVideo(); } catch { /* end of list */ } },
-          onStateChange: () => updateNow(),
+          onError: () => { /* handled by ytCheck, which also counts failures */ },
+          onStateChange: e => { if (e.data === 0) ytLoad(ytPos + 1); updateNow(); },
         },
       });
     });
     return yt;
+  }
+  // OmniReader keeps its own queue (YouTube's playlist index goes to -1 after an error) and
+  // skips videos that refuse to play when embedded (sign-in/bot checks, owner settings).
+  let ytWatch = null, ytPos = 0, ytSkipped = 0, ytAuth = false, ytStuckSince = 0, ytWidened = false;
+  function ytLoad(i) {
+    if (!yt || !ytIds.length) return;
+    ytPos = ((i % ytIds.length) + ytIds.length) % ytIds.length;
+    ytStuckSince = Date.now();
+    try { yt.loadVideoById(ytIds[ytPos]); } catch { /* player not ready */ }
+  }
+  function ytQueue(ids) {
+    ytIds = ids; ytSkipped = 0; ytAuth = false; ytWidened = false;
+    ytLoad(0);
+    clearInterval(ytWatch);
+    ytWatch = setInterval(ytCheck, 1500);
+  }
+  function ytCheck() {
+    if (!st.playingMood || st.playingProvider !== 'youtube' || !yt) { clearInterval(ytWatch); return; }
+    let state, err;
+    try { state = yt.getPlayerState(); err = yt.getVideoData()?.errorCode; } catch { return; }
+    if (state === 1 || state === 2 || state === 3) { ytSkipped = 0; ytStuckSince = Date.now(); return; }
+    if (state === 0) { ytLoad(ytPos + 1); return; }               // finished: next track
+    if (err === 'auth') ytAuth = true;
+    if (!err && Date.now() - ytStuckSince < 6000) { if (state === 5) try { yt.playVideo(); } catch { /* ignore */ } return; }
+    if (++ytSkipped < ytIds.length) { ytLoad(ytPos + 1); return; }
+    // Nothing in this mood would play: widen to the whole soundtrack once before giving up.
+    const all = (titleCfg()?.tracks || []).map(t => t.uri).filter(u => !ytIds.includes(u));
+    if (!ytWidened && all.length) { ytWidened = true; ytIds = [...ytIds, ...all.sort(() => Math.random() - 0.5)]; ytLoad(ytPos + 1); return; }
+    clearInterval(ytWatch);
+    setStatus(ytAuth ? 'YouTube wants a signed-in viewer for these videos. Sign in at youtube.com in this browser, then pick a mood again.' : 'YouTube would not play these videos here. Try another playlist or Spotify.');
   }
   async function ytFade(p, to) {
     const from = p.getVolume();
@@ -311,9 +356,7 @@
         if (!same) {
           const vol = player.getVolume?.() || 70;
           if (st.playingMood) await ytFade(player, Math.round(vol * 0.25));
-          ytIds = ids;
-          player.loadPlaylist(ids, 0);
-          player.setLoop(true);
+          ytQueue(ids.filter(i => !i.startsWith('list:')));
           if (st.playingMood) { await sleep(600); await ytFade(player, vol); }
         }
         setStatus(`Playing ${MOOD_LABEL[mood] || mood} on YouTube`);
@@ -451,6 +494,8 @@
   #om-mu .now{margin-top:12px;padding-top:10px;border-top:1px solid var(--r-border,#ffffff22)}
   #om-mu .now b{color:var(--r-text,#e9e5dd)}
   #om-mu label.chk{display:flex;gap:8px;align-items:center;margin:6px 0;color:var(--r-text,#e9e5dd)}
+  #om-mu label.chk{flex-direction:row;justify-content:flex-start;text-align:left;font-weight:400;font-size:13px}
+  #om-mu label.chk input{width:16px;height:16px;min-height:0;padding:0;margin:0;flex:0 0 16px;accent-color:#1db954}
   #om-np{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:calc(92px + env(safe-area-inset-bottom));z-index:1003;max-width:min(360px,calc(100vw - 32px));font:12px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:12px;padding:8px 10px;box-shadow:0 4px 16px #0005}
   #om-np .om-np-video{display:none;margin-bottom:6px;border-radius:8px;overflow:hidden;line-height:0}
   #om-np.has-yt .om-np-video{display:block}
@@ -518,7 +563,7 @@
     if (st.status) h += `<p class="status">${esc(st.status)}</p>`;
     if (p === 'spotify') h += `<h4>Playing on</h4><div class="row" style="flex-wrap:nowrap"><select data-k="deviceId"><option value="">Automatic</option>${st.devices.map(d => `<option value="${esc(d.id)}" ${d.id === cfg.deviceId ? 'selected' : ''}>${esc(d.name)} (${esc(d.type)})</option>`).join('')}</select><button data-a="devices" title="Refresh devices">↻</button></div>`;
     h += `<h4>${esc(st.titleName || 'This series')}</h4>`;
-    if (t?.source) h += `<p>${t.source.type === 'album' ? 'Album' : t.source.type === 'playlist' ? 'Playlist' : 'Video'}: <b>${esc(t.source.name)}</b>${t.source.by ? ` by ${esc(t.source.by)}` : ''} · ${t.tracks.length} track${t.tracks.length === 1 ? '' : 's'}</p>`;
+    if (t?.source) h += `<p>${({ album: 'Album', playlist: 'Playlist', search: 'Search', video: 'Video' })[t.source.type] || 'Source'}: <b>${esc(t.source.name)}</b>${t.source.by ? ` by ${esc(t.source.by)}` : ''} · ${t.tracks.length} track${t.tracks.length === 1 ? '' : 's'}</p>`;
     else h += `<p>No soundtrack chosen on ${PROVIDER_LABEL[p]} yet.</p>`;
     h += `<input type="text" data-k="link" placeholder="Paste a ${p === 'spotify' ? 'Spotify album or playlist' : 'YouTube playlist or video'} link">
       <div class="row"><button data-a="auto-pick">Find soundtrack automatically</button><button data-a="use-link">Use link</button><button data-a="search">Search ${PROVIDER_LABEL[p]}</button></div>`;
