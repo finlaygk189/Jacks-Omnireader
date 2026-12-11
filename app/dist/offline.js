@@ -19,7 +19,7 @@
     running = true; status = 'Checking…'; paint();
     let saved = 0, removed = 0;
     try {
-      const have = new Set((await window.__omOffline.list()).map(d => d.chapterId));
+      const have = new Set((await window.__omOffline.list()).filter(d => d.status === 'complete').map(d => d.chapterId));
       const tracked = mine();
       const { entries } = await api('/api/library');
       for (const entry of entries.filter(e => e.status === 'reading')) {

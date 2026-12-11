@@ -1,7 +1,7 @@
 /* Public app shell only. Private JSON is cached explicitly, per account, in IndexedDB. */
-const SHELL = 'omnireader-shell-64f99da4d6b7b58b-pan12';
+const SHELL = 'omnireader-shell-64f99da4d6b7b58b-pan13';
 const DOWNLOAD_PREFIX = 'omnireader-downloads-';
-const READER_ASSETS = ["/assets/AppUpdatePanel-jacks01.js","/assets/PdfReader-jacks01.js","/assets/index-jacks01.js","/assets/pdf.worker.min-CIqJB0yW.mjs"];
+const READER_ASSETS = ["/assets/AppUpdatePanel-jacks02.js","/assets/PdfReader-jacks02.js","/assets/index-jacks02.js","/assets/pdf.worker.min-CIqJB0yW.mjs"];
 const SHELL_FILES = [...READER_ASSETS, '/', '/boot.js', '/dock.js', '/autoscroll.js', '/free-pan.js', '/panels.js', '/music.js', '/music-worker.js', '/jacks-nav.js', '/stats.js', '/anime.js', '/updates.js', '/library-sync.js', '/extras.js', '/calendar.js', '/offline.js', '/manifest.webmanifest', '/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/fonts/literata/Literata.woff2'];
 
 async function isAppShell(response) {
@@ -87,7 +87,7 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (/^\/api\/(files\/|media$|books\/cover$)/.test(url.pathname)) {
+  if (/^\/api\/(files\/|media$|books\/cover$|comics\/media\/|novels\/media\/)/.test(url.pathname)) {
     event.respondWith((async () => {
       try { return await fetch(request); }
       catch { return await offlineAsset(request) || new Response('This file is not saved offline.', { status: 503 }); }

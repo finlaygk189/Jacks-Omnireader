@@ -1,4 +1,4 @@
-import{r as N,a as t,b as p,j as e,S as C,R as E,D as L,c as F}from"./index-jacks01.js";var q=N();const B=`# OmniReader changelog
+import{r as N,a as t,b as p,j as e,S as C,R as E,D as L,c as F}from"./index-jacks02.js";var q=N();const B=`# OmniReader changelog
 
 User-facing changes, newest first. Current Windows downloads are on the [public releases page](https://github.com/TheProPizza/OmniReader/releases).
 
