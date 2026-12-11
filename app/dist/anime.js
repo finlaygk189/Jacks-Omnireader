@@ -37,7 +37,7 @@
     .om-an .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 14px}
     .om-an .shelf .grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));grid-auto-rows:auto;max-height:none}
     .om-an .card{display:block;color:inherit;text-decoration:none;min-width:0}
-    .om-an .card .cv{position:relative;aspect-ratio:2/3;border-radius:9px;overflow:hidden;background:var(--surface-raised);border:1px solid var(--border-subtle)}
+    .om-an .card .cv{display:block;position:relative;aspect-ratio:2/3;border-radius:9px;overflow:hidden;background:var(--surface-raised);border:1px solid var(--border-subtle)}
     .om-an .card img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s}
     .om-an .card:hover img{transform:scale(1.04)}
     .om-an .card .chip{position:absolute;left:7px;top:7px;white-space:nowrap;padding:2px 7px;border-radius:5px;background:#000b;color:#fff;font-size:10px;font-weight:700;letter-spacing:.03em}
@@ -215,11 +215,16 @@
     importAniList().then(changed => { if (changed) showContinue(); }).catch(() => {});
     const entries = await getList().catch(() => new Map());
     // Load shelves one after another to stay well within AniList's rate limit.
-    const narrow = innerWidth < 1400 ? 12 : 18;
+    // Show whole rows only (up to two), however wide the screen is.
+    const fit = grid => {
+      const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length || 1;
+      const keep = Math.max(cols, Math.min(cols * 2, Math.floor(grid.children.length / cols) * cols));
+      [...grid.children].slice(keep).forEach(el => el.remove());
+    };
     for (const [shelf] of SHELVES) {
       const grid = root.querySelector(`[data-shelf="${shelf}"] .grid`);
       if (!grid?.isConnected) return;
-      try { const { media } = await api(`/api/anime/browse?shelf=${shelf}`); grid.innerHTML = media.slice(0, narrow).map(m => card(m, entries.get(m.id))).join(''); }
+      try { const { media } = await api(`/api/anime/browse?shelf=${shelf}`); grid.innerHTML = media.map(m => card(m, entries.get(m.id))).join(''); fit(grid); }
       catch (error) { grid.innerHTML = `<p class="err">${esc(error.message)}</p>`; }
     }
   }
