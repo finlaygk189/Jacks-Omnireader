@@ -14,6 +14,7 @@ import { animeRoutes } from './anime';
 import { statsRoutes } from './stats';
 import { updatesRoutes } from './updates';
 import { backupRoutes } from './backups';
+import { librarySync } from './library-sync';
 import { createRatingsService, preferLiveRating } from './ratings';
 import { groupTitles } from '../shared/title-groups';
 import { createCatalogueService, catalogueNames, shelfNames } from './catalogues';
@@ -390,7 +391,14 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api/updates', chapterUpdates.router);
   const backups = backupRoutes(db, dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)));
   app.use('/api/backups', backups.router);
-  app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); };
+  const alLibrary = librarySync(db, {
+    tracking,
+    sources: (uid, novel) => readProviders(uid).filter((p: any) => p.enabled && automaticSource(p) && p.formats.some((f: string) => novel ? f === 'novel' : f !== 'novel')),
+    provider: id => getProvider(id),
+    add: (uid, title, status) => addLibrary(db, uid, title, status as any),
+  });
+  app.use('/api/anilist-library', alLibrary.router);
+  app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); alLibrary.close(); };
   app.get('/api/app-update', async (req, res) => {
     res.json({ ...await appUpdater.status(queryString(req, 'refresh') === '1'), canInstall: canManageSources(req.user!.id, req) && !!process.env.OMNIREADER_LAUNCH_TOKEN });
   });

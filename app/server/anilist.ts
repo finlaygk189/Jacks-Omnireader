@@ -488,5 +488,20 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
     pending.set(id, timer);
   };
   const close=()=>{for(const timer of pending.values())clearTimeout(timer);pending.clear();};
-  return { router, autoSync, close };
+  // Jacks-Omnireader: used by the library import in app.ts.
+  async function mangaList(uid: string) {
+    const token = tokenFor(connectionKey(uid));
+    const viewer = await graph('query{Viewer{id}}', {}, token);
+    const data = await graph(`query($userId:Int!){MediaListCollection(userId:$userId,type:MANGA){lists{entries{mediaId status progress updatedAt
+      media{id format chapters countryOfOrigin title{userPreferred english romaji native} synonyms coverImage{large}}}}}}`, { userId: viewer.Viewer.id }, token);
+    const seen = new Set<number>();
+    return (data.MediaListCollection?.lists || []).flatMap((l: any) => l.entries).filter((e: any) => !seen.has(e.mediaId) && seen.add(e.mediaId));
+  }
+  const connected = (uid: string) => {
+    const row: any = db.prepare('SELECT expires_at FROM anilist_browser_accounts WHERE user_id=?').get(connectionKey(uid));
+    return !!row && Number(row.expires_at) > Date.now();
+  };
+  const link = (uid: string, titleId: string, mediaId: number) =>
+    db.prepare('INSERT INTO anilist_links VALUES(?,?,?) ON CONFLICT(user_id,title_id) DO UPDATE SET media_id=excluded.media_id').run(uid, titleId, mediaId);
+  return { router, autoSync, close, mangaList, connected, link };
 }
