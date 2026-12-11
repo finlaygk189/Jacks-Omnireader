@@ -89,6 +89,9 @@
     .om-an .ep.seen img{opacity:.45}
     .om-an .ep .tick{position:absolute;right:6px;top:6px;width:28px;height:28px;border-radius:50%;border:0;background:#000a;color:#fff;cursor:pointer;font-size:14px}
     .om-an .ep.seen .tick{background:var(--green);color:#0b0c0e}
+    .om-an [data-handoff]{border-color:var(--accent)}
+    .om-an [data-handoff] .hand{display:flex;gap:12px;align-items:center;color:inherit;text-decoration:none}
+    .om-an [data-handoff] img{width:56px;height:80px;border-radius:6px;object-fit:cover;flex:none}
     .om-an .services{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
     .om-an .services label{display:flex;gap:6px;align-items:center;padding:6px 10px;border:1px solid var(--border);border-radius:99px;font-size:12px;cursor:pointer}
     .om-an .services input{width:14px;height:14px;margin:0}
@@ -313,13 +316,14 @@
           ${e.n ? `<button class="tick" title="Mark watched up to here">✓</button>` : ''}</div>`).join('')}</div></section>` : ''}
         ${m.description ? `<section><h2 style="margin-bottom:10px">About</h2><p class="desc">${esc(cleanDesc(m.description))}</p></section>` : ''}
         ${manga.length ? `<section><div class="head"><h2>Read it</h2><span class="note">Opens in OmniReader</span></div><div class="grid">${manga.slice(0, 6).map(e => `
-          <a class="card" href="/open/anilist/${e.node.id}"><span class="cv"><img src="${esc(e.node.coverImage?.large)}" alt="" loading="lazy"><span class="chip">${esc(e.node.format === 'NOVEL' ? 'NOVEL' : 'MANGA')}</span></span>
+          <a class="card" href="/open/anilist/${e.node.id}?q=${encodeURIComponent(e.node.title.english || e.node.title.userPreferred)}${e.node.format === 'NOVEL' ? '&format=novel' : ''}" data-manga="${e.node.id}"><span class="cv"><img src="${esc(e.node.coverImage?.large)}" alt="" loading="lazy"><span class="chip">${esc(e.node.format === 'NOVEL' ? 'NOVEL' : 'MANGA')}</span></span>
           <h3>${esc(e.node.title.english || e.node.title.userPreferred)}</h3><p>${esc(e.relationType === 'SOURCE' ? 'Original story' : e.relationType.replace(/_/g, ' ').toLowerCase())}</p></a>`).join('')}</div></section>` : ''}
         ${related.length ? `<section><div class="head"><h2>Related anime</h2></div><div class="grid">${related.map(e => `
           <a class="card" href="/#/anime/${e.node.id}" data-go><span class="cv"><img src="${esc(e.node.coverImage?.large)}" alt="" loading="lazy"><span class="chip">${esc(FORMAT[e.node.format] || e.node.format || '')}</span></span>
           <h3>${esc(e.node.title.english || e.node.title.userPreferred)}</h3><p>${esc(e.relationType.replace(/_/g, ' ').toLowerCase())}</p></a>`).join('')}</div></section>` : ''}
         ${recs.length ? `<section><div class="head"><h2>If you like this</h2></div><div class="grid">${recs.slice(0, 12).map(r => card(r)).join('')}</div></section>` : ''}
       </div><aside>
+        <div class="panel" data-handoff hidden></div>
         <div class="panel" data-track><h3>Your progress</h3>
           <select aria-label="Status"><option value="">Not in my list</option>${STATUSES.map(([s, n]) => `<option value="${s}">${n}</option>`).join('')}</select>
           <div class="stepper"><button data-step="-1" aria-label="One fewer">−</button><input type="number" min="0" ${m.episodes ? `max="${m.episodes}"` : ''} aria-label="Episodes watched"><span>/ ${m.episodes || '?'} episodes</span><button data-step="1" aria-label="One more">+</button></div>
@@ -337,7 +341,24 @@
     // Progress panel
     const panel = root.querySelector('[data-track]'), select = panel.querySelector('select'), input = panel.querySelector('input'), next = panel.querySelector('[data-next]'), note = panel.querySelector('.sync');
     const say = text => { note.textContent = text; };
+    const handoff = root.querySelector('[data-handoff]');
+    const source = manga.find(e => e.relationType === 'SOURCE') || manga[0];
+    const firstSeason = !related.some(e => e.relationType === 'PREQUEL');
+    const drawHandoff = () => {
+      const done = !!entry && (entry.status === 'COMPLETED' || (m.episodes && entry.progress >= m.episodes));
+      handoff.hidden = !(done && source);
+      if (handoff.hidden) return;
+      const n = source.node, name = n.title.english || n.title.userPreferred;
+      const guide = firstSeason && m.episodes && m.format === 'TV'
+        ? `Rough guide only: TV adaptations often cover 2–3 chapters an episode, so this season likely ends somewhere around chapter ${Math.round(m.episodes * 2)}–${Math.round(m.episodes * 3)}.`
+        : 'Check where the last episode ended, then pick up from the next chapter.';
+      handoff.innerHTML = `<h3>Finished the anime? Keep going</h3>
+        <a class="hand" href="/open/anilist/${n.id}?q=${encodeURIComponent(name)}${n.format === 'NOVEL' ? '&format=novel' : ''}" data-manga="${n.id}">
+          <img src="${esc(n.coverImage?.large || '')}" alt=""><span><b>${esc(name)}</b><br><span class="note">${n.format === 'NOVEL' ? 'Light novel' : 'Manga'} · opens in OmniReader</span></span></a>
+        <p class="note" style="margin:10px 0 0">${esc(guide)}</p>`;
+    };
     const draw = () => {
+      drawHandoff();
       select.value = entry?.status || '';
       input.value = entry?.progress ?? 0;
       const n = (entry?.progress || 0) + 1;
@@ -361,6 +382,16 @@
       const tick = e.target.closest('.tick'); if (!tick) return;
       const n = Number(tick.parentElement.dataset.n);
       set(entry?.status && entry.status !== 'PLANNING' ? entry.status : 'CURRENT', entry && entry.progress >= n ? n - 1 : n);
+    });
+
+    // Opening the source manga remembers its AniList entry, so reading it syncs to the right one.
+    root.addEventListener('click', e => {
+      const a = e.target.closest('a[data-manga]');
+      if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      const node = manga.find(x => String(x.node.id) === a.dataset.manga)?.node;
+      const names = node ? [node.title.english, node.title.userPreferred, node.title.romaji].filter(Boolean) : [];
+      (names.length ? api('/api/anilist/hint', { method: 'POST', body: { mediaId: Number(a.dataset.manga), names } }) : Promise.resolve()).catch(() => {}).finally(() => go(a.getAttribute('href')));
     });
 
     // Player for official free episodes and the trailer
