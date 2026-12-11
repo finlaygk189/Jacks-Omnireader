@@ -4,6 +4,11 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 
 ## 2026-12-11 (night)
 
+### Tray icon
+- New **OmniReader.vbs** launcher: starts OmniReader, opens it, and adds a tray icon (coloured while running, grey while stopped) with Open, Restart, Stop, Start with Windows and Exit.
+- Start with Windows starts OmniReader quietly in the background without opening a browser window.
+- Adds OmniReader shortcuts to the Start menu and desktop on first run.
+
 ### Music fixes and controls
 - **YouTube skipping fixed:** OmniReader now sends YouTube the page address that embedded players need, so far fewer videos are skipped. Videos that failed before now play.
 - **Media controls:** previous, play/pause and next buttons plus a volume slider under the mini player in the bottom-left corner. They work with YouTube and Spotify.
