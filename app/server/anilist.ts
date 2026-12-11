@@ -411,6 +411,62 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
     for (const key of [...triedLinks.keys()]) if (key.startsWith(req.user!.id + ':')) triedLinks.delete(key);
     res.json({ ok: true });
   });
+  // Jacks-Omnireader: AniList details for a library series (title page and Home banner).
+  const infoCache = new Map<string, { at: number; data: any }>();
+  const cached = async (key: string, ttl: number, load: () => Promise<any>) => {
+    const hit = infoCache.get(key);
+    if (hit && Date.now() - hit.at < ttl) return hit.data;
+    const data = await load();
+    if (infoCache.size > 500) infoCache.delete(infoCache.keys().next().value!);
+    infoCache.set(key, { at: Date.now(), data });
+    return data;
+  };
+  router.get('/title-info', async (req, res) => {
+    const titleId = primaryTitle(req.user!.id, z.string().min(1).max(300).parse(req.query.titleId));
+    const link: any = db.prepare('SELECT media_id FROM anilist_links WHERE user_id=? AND title_id=?').get(req.user!.id, titleId);
+    if (!link) { res.json({ linked: false }); return; }
+    const token = tokenFor(connection(req));
+    const data = await cached(`info:${link.media_id}`, 5 * 60_000, () => graph(`query($id:Int){Media(id:$id){id siteUrl bannerImage coverImage{extraLarge large color}
+      averageScore status chapters volumes mediaListEntry{progress status score}}}`, { id: Number(link.media_id) }, token));
+    res.json({ linked: true, ...data.Media });
+  });
+  // "Because you read X": AniList recommendations for series you've read recently.
+  router.get('/recommendations', async (req, res) => {
+    const token = tokenFor(connection(req));
+    const data = await cached(`recs:${connection(req)}`, 60 * 60_000, async () => {
+      const viewer = await graph('query{Viewer{id}}', {}, token);
+      const list = await graph(`query($userId:Int!){MediaListCollection(userId:$userId,type:MANGA,status_in:[CURRENT,COMPLETED,REPEATING]){lists{entries{
+        mediaId updatedAt score media{title{english userPreferred}}}}}}`, { userId: viewer.Viewer.id }, token);
+      const entries = (list.MediaListCollection?.lists || []).flatMap((l: any) => l.entries);
+      const mine = new Set(entries.map((e: any) => e.mediaId));
+      const picks = entries.sort((a: any, b: any) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 3);
+      const shelves = [];
+      for (const pick of picks) {
+        const recs = await graph(`query($id:Int){Media(id:$id){recommendations(sort:RATING_DESC,perPage:16){nodes{rating mediaRecommendation{
+          id format countryOfOrigin averageScore title{english userPreferred romaji} coverImage{large} mediaListEntry{status}}}}}}`, { id: pick.mediaId }, token);
+        const items = (recs.Media?.recommendations?.nodes || []).map((n: any) => n.mediaRecommendation)
+          .filter((m: any) => m && !mine.has(m.id) && !m.mediaListEntry && ['MANGA', 'NOVEL', 'ONE_SHOT'].includes(m.format)).slice(0, 12);
+        if (items.length) shelves.push({ because: { mediaId: pick.mediaId, title: pick.media.title.english || pick.media.title.userPreferred }, items });
+      }
+      return shelves;
+    });
+    res.json({ shelves: data });
+  });
+  // AniList matches for the main search, with your list status.
+  router.get('/search-manga', async (req, res) => {
+    const q = z.string().trim().min(1).max(120).parse(req.query.q);
+    let token: string | undefined; try { token = tokenFor(connection(req)); } catch { /* public results */ }
+    const data = await cached(`search:${q.toLowerCase()}:${!!token}`, 5 * 60_000, () => graph(`query($q:String){Page(perPage:8){media(search:$q,type:MANGA,isAdult:false,sort:[SEARCH_MATCH,POPULARITY_DESC]){
+      id format countryOfOrigin chapters averageScore status title{english userPreferred romaji} synonyms coverImage{large} ${token ? 'mediaListEntry{status progress}' : ''}}}}`, { q }, token));
+    res.json({ results: data.Page.media });
+  });
+  router.post('/plan', async (req, res) => {
+    const mediaId = z.number().int().positive().parse(req.body.mediaId);
+    const token = tokenFor(connection(req));
+    const result = await graph('mutation($mediaId:Int){SaveMediaListEntry(mediaId:$mediaId,status:PLANNING){id status}}', { mediaId }, token);
+    for (const key of [...infoCache.keys()]) if (key.startsWith('search:') || key.startsWith('recs:')) infoCache.delete(key);
+    res.json({ entry: result.SaveMediaListEntry });
+  });
   router.get('/viewer-stats', async (req, res) => {
     const data = await graph(`query{Viewer{name siteUrl avatar{large} statistics{
       anime{count episodesWatched minutesWatched meanScore genres(limit:6,sort:COUNT_DESC){genre count}}
