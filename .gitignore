@@ -1,0 +1,7 @@
+# Personal library, downloads, reading progress, keys and logs: never commit
+data/
+.env
+# Installed on first launch
+app/node_modules/
+# Local backups
+*.bak

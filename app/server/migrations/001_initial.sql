@@ -1,0 +1,16 @@
+CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at);
+CREATE TABLE IF NOT EXISTS library (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title_id TEXT NOT NULL, title_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned', favorite INTEGER NOT NULL DEFAULT 0, tags_json TEXT NOT NULL DEFAULT '[]', collections_json TEXT NOT NULL DEFAULT '[]', linked_sources_json TEXT NOT NULL DEFAULT '[]', added_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id,title_id));
+CREATE INDEX IF NOT EXISTS library_user ON library(user_id,updated_at);
+CREATE TABLE IF NOT EXISTS imported_books (title_id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title_json TEXT NOT NULL, chapters_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS chapter_contents (chapter_id TEXT PRIMARY KEY, title_id TEXT NOT NULL REFERENCES imported_books(title_id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, content_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS progress (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title_id TEXT NOT NULL, chapter_id TEXT NOT NULL, data_json TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,title_id));
+CREATE TABLE IF NOT EXISTS reading_history (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, chapter_id TEXT NOT NULL, title_id TEXT NOT NULL, data_json TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,chapter_id));
+CREATE INDEX IF NOT EXISTS history_user ON reading_history(user_id,updated_at);
+CREATE TABLE IF NOT EXISTS bookmarks (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, title_id TEXT NOT NULL, chapter_id TEXT NOT NULL, position REAL NOT NULL, page INTEGER NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS bookmarks_user ON bookmarks(user_id,title_id);
+CREATE TABLE IF NOT EXISTS preferences (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, data_json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS provider_settings (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider_id TEXT NOT NULL, data_json TEXT NOT NULL, PRIMARY KEY(user_id,provider_id));
+CREATE TABLE IF NOT EXISTS mutations (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, mutation_id TEXT NOT NULL, result_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(user_id,mutation_id));

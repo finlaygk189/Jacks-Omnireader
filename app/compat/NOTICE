@@ -1,0 +1,17 @@
+OmniReader embedded-browser compatibility for Suwayomi v2.4.2366.
+
+Suwayomi AndroidCompat modifications and new OmniReader helpers: MPL-2.0.
+See LICENSE-MPL-2.0, source/, src/ and build/ for the corresponding source.
+
+The overlay retains Android SDK stub classes and Android-derived View/WebView
+code. Copyright (C) The Android Open Source Project and its contributors.
+Those portions are licensed under Apache License, Version 2.0.
+See LICENSE-APACHE-2.0. Original notices are retained in the supplied source.
+
+Changes: Chromium visual-state callbacks, desktop browser display resources,
+single-pointer input and CEF-backed offscreen presentation lifecycle.
+JavaScript results are serialized as Android-compatible JSON callback text.
+The original server JAR, site verification and TLS behavior are unchanged.
+Comix catalogue observations may be published incrementally as insert-only native
+chapter rows. The final native update is fenced against these inserts; existing
+chapter identities and read/bookmark/page state are retained.

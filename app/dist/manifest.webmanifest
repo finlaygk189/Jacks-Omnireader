@@ -1,0 +1,16 @@
+{
+  "id": "/", "name": "OmniReader", "short_name": "OmniReader",
+  "description": "Your stories, in one place. Read comics and novels online and offline.",
+  "start_url": "/", "scope": "/", "display": "standalone", "orientation": "any",
+  "background_color": "#111214", "theme_color": "#111214", "lang": "en",
+  "categories": ["books", "entertainment"],
+  "icons": [
+    {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "My library", "url": "/library", "description": "Continue reading"},
+    {"name": "Downloads", "url": "/downloads", "description": "Read saved chapters"}
+  ]
+}
