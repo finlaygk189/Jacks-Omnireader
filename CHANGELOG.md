@@ -4,6 +4,12 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 
 ## 2026-12-11 (evening)
 
+### YouTube, now playing and album details
+- The soundtrack can come from **Spotify or YouTube**; switch in the Music panel. YouTube needs no account and plays in a small player in the bottom-left corner (YouTube may show ads).
+- A **now-playing card** in the bottom-left corner shows the track, the artist and the album or playlist it's from, linked to it. The bottom of the Music panel shows the same, with a link to the album.
+- When it can't find a soundtrack automatically, it lists the closest matches and their scores so you can choose one.
+- **Find soundtrack automatically** re-runs the search even if you've already chosen one.
+
 ### Tidier reader buttons and automatic soundtracks
 - Autoscroll, Panels and Music sit in one stack in the bottom-right corner. Pop-ups open above the buttons instead of covering them, only one is open at a time, and the stack hides while the chapter list or reader settings are open.
 - Soundtracks are found automatically: OmniReader searches Spotify for the series' official soundtrack under its English and Japanese titles and skips covers, piano and lo-fi versions. You can turn this off or pick a different album in the Music panel.
