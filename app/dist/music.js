@@ -13,12 +13,13 @@
   const MOODS = ['calm', 'comedy', 'romantic', 'tense', 'sad'];
   const MOOD_LABEL = { calm: 'Calm', comedy: 'Comedy', romantic: 'Romantic', tense: 'Tense', sad: 'Sad', any: 'Any' };
   const PROVIDER_LABEL = { spotify: 'Spotify', youtube: 'YouTube' };
+  // Guessing a track's mood from its title (English and common Japanese OST words).
   const GUESS = {
-    romantic: /love|heart|kiss|date|blush|sweet|romance|confess|tender|feeling|honey|darling/i,
-    comedy: /comic|funny|panic|silly|chaos|crazy|hurry|oops|trouble|fun|playful|gag|clumsy|mischie/i,
-    tense: /battle|fight|crisis|danger|tension|chase|serious|threat|storm|rush|action|showdown|shock|suspense/i,
-    sad: /sad|tear|cry|alone|lonel|farewell|goodbye|memor|rain|regret|pain|sorrow|loss/i,
-    calm: /daily|morning|calm|peace|everyday|life|walk|cafe|café|town|quiet|relax|breeze|home|afternoon|sunny/i,
+    romantic: /love|heart|kiss|date|blush|sweet|romance|confess|tender|feeling|honey|darling|girlfriend|boyfriend|together|aquarium|picture|beautiful|precious|恋|愛|好き|告白|デート|ときめ/i,
+    comedy: /comic|funny|panic|silly|chaos|crazy|hurry|oops|trouble|\bfun\b|playful|gag|clumsy|mischie|cheer|happy|lively|bright|excit|party|hooray|what\?!|!{2,}|ドタバタ|コミカル|楽し|元気|ワクワク/i,
+    tense: /battle|fight|crisis|danger|tension|chase|serious|threat|storm|rush|action|showdown|shock|suspense|worst|anxi|unease|uneasy|doubt|conflict|dilemma|despair|enemy|rival|confront|secret|緊張|ピンチ|不穏|危機|対決|戦/i,
+    sad: /sad|tear|cry|alone|lonel|farewell|goodbye|memor|rain|regret|pain|sorrow|loss|future|past|melanchol|wish|apart|distance|miss you|悲し|涙|切な|別れ|想い出|思い出|寂し/i,
+    calm: /daily|morning|calm|peace|everyday|life|walk|cafe|café|town|quiet|relax|breeze|home|afternoon|sunny|school|days|stroll|gentle|warm|日常|穏やか|のんびり|朝/i,
   };
   const SWITCH_AFTER_MS = 40_000;   // minimum time on a mood before auto mode changes it
   const WINDOW = 3;                 // pages averaged before deciding the mood
@@ -159,13 +160,21 @@
     } else {
       tracks = [{ uri: src.id, name: name || 'YouTube video' }];
     }
+    if (p === 'youtube' && tracks.length > 1) {
+      try {
+        const ids = tracks.map(t => t.uri).filter(u => /^[A-Za-z0-9_-]{11}$/.test(u));
+        const { ok } = await local(`/api/yt/embeddable?ids=${ids.join(',')}`);
+        if (Array.isArray(ok) && ok.length) tracks = tracks.filter(t => !ids.includes(t.uri) || ok.includes(t.uri));
+      } catch { /* the player skips blocked videos anyway */ }
+    }
     if (!tracks.length) throw Error('No playable tracks found there.');
     const rec = titleRec();
     const old = rec[p]?.tracks || [];
     rec.name = st.titleName;
     rec[p] = {
       source: { type: src.type, id: src.id, name, by: src.by || '' },
-      tracks: tracks.map(t => ({ ...t, mood: old.find(o => o.uri === t.uri)?.mood || guessMood(t.name) })),
+      // Moods you set yourself are kept; guessed ones are re-guessed with the latest rules.
+      tracks: tracks.map(t => { const o = old.find(x => x.uri === t.uri); return o?.manual ? { ...t, mood: o.mood, manual: true } : { ...t, mood: guessMood(t.name) }; }),
     };
     save();
   }
@@ -242,7 +251,9 @@
     const id = st.titleId, p = provider();
     if (!id || (p === 'spotify' && !signedIn())) return;
     const key = `${p}:${id}`;
-    if (!force && (!cfg.autoPick || titleCfg()?.tracks?.length || tried.has(key))) return;
+    // An old fallback (search results instead of a real soundtrack) gets one automatic upgrade attempt.
+    const upgradable = titleCfg()?.source?.type === 'search';
+    if (!force && (!cfg.autoPick || (titleCfg()?.tracks?.length && !upgradable) || tried.has(key))) return;
     tried.add(key);
     st.results = []; st.resultsNote = '';
     setStatus(`Looking for this series' soundtrack on ${PROVIDER_LABEL[p]}…`);
@@ -343,6 +354,7 @@
     if (state === 1 || state === 2 || state === 3) { ytSkipped = 0; ytStuckSince = Date.now(); return; }
     if (state === 0) { ytLoad(ytPos + 1); return; }               // finished: next track
     if (err === 'auth') ytAuth = true;
+    else if (err) { const tr = titleCfg()?.tracks?.find(x => x.uri === ytIds[ytPos]); if (tr && !tr.broken) { tr.broken = true; save(); } }
     // Allow time for slow starts and (without Premium) pre-roll ads before skipping.
     if (!err && Date.now() - ytStuckSince < 12000) { if (state === 5) try { yt.playVideo(); } catch { /* ignore */ } return; }
     if (++ytSkipped < ytIds.length) { ytLoad(ytPos + 1); return; }
@@ -377,7 +389,7 @@
   const MIN_POOL = 6;
   const recent = [];   // recently played track ids, played last when a mood comes round again
   function moodQueue(mood) {
-    const tracks = (titleCfg()?.tracks || []).filter(x => !x.uri.startsWith('list:'));
+    const tracks = (titleCfg()?.tracks || []).filter(x => !x.uri.startsWith('list:') && !x.broken);
     const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
     const take = list => shuffle(list.filter(x => !pool.includes(x)));
     let pool = [];
@@ -716,7 +728,7 @@
       render();
     } else if (k === 'deviceId') { cfg.deviceId = e.target.value; save(); }
     else if (k === 'clientId') { cfg.clientId = e.target.value.trim(); save(); }
-    else if (tr != null) { titleCfg().tracks[Number(tr)].mood = e.target.value; save(); }
+    else if (tr != null) { const x = titleCfg().tracks[Number(tr)]; x.mood = e.target.value; x.manual = true; save(); }
   });
   panel.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return;

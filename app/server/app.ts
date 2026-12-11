@@ -358,6 +358,7 @@ export function createApp(options: AppOptions = {}) {
   const yt = youtubeRoutes();
   app.get('/api/yt/search', yt.search);
   app.get('/api/yt/playlist/:id', yt.playlist);
+  app.get('/api/yt/embeddable', yt.embeddable);
   // The selected local profile serves the PC and explicitly enabled phone connections.
   app.use('/api', (_req, res, next) => localProfile.current() ? next() : res.status(409).json({ error: { message: 'Choose the library to keep on this PC first.' } }));
   app.use('/api', (req, res, next) => {

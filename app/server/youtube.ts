@@ -76,12 +76,36 @@ export async function youtubePlaylist(id: string): Promise<{ name: string; track
   return { name, tracks: tracks.filter(t => idPattern.test(t.id) && t.name && !/^\[(deleted|private) video\]$/i.test(t.name)) };
 }
 
+/** Which videos YouTube lets other sites embed. oEmbed answers 401/403 when the owner has
+ *  turned embedding off and 404 when the video is gone or private. Region blocks aren't
+ *  visible here; the player skips those when it meets them. */
+export async function youtubeEmbeddable(ids: string[]): Promise<string[]> {
+  const ok: string[] = [];
+  const queue = [...ids];
+  const worker = async () => {
+    for (let id = queue.shift(); id; id = queue.shift()) {
+      try {
+        const url = 'https://www.youtube.com/oembed?' + new URLSearchParams({ url: `https://www.youtube.com/watch?v=${id}`, format: 'json' });
+        const r = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+        if (r.ok || r.status >= 500) ok.push(id); // a YouTube hiccup isn't proof it's blocked
+      } catch { ok.push(id); }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, ids.length) }, worker));
+  return ids.filter(id => ok.includes(id));
+}
+
 export function youtubeRoutes() {
   return {
     search: async (req: Request, res: Response) => {
       const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
       if (!q) { res.status(400).json({ error: { message: 'Missing search' } }); return; }
       try { res.json({ items: await youtubeSearch(q, req.query.playlists === '1') }); }
+      catch (e) { res.status(502).json({ error: { message: (e as Error).message } }); }
+    },
+    embeddable: async (req: Request, res: Response) => {
+      const ids = String(req.query.ids || '').split(',').filter(id => /^[A-Za-z0-9_-]{11}$/.test(id)).slice(0, 200);
+      try { res.json({ ok: await youtubeEmbeddable(ids) }); }
       catch (e) { res.status(502).json({ error: { message: (e as Error).message } }); }
     },
     playlist: async (req: Request, res: Response) => {
