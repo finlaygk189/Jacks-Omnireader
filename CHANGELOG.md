@@ -2,6 +2,14 @@
 
 Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 
+## 2026-12-11 (night)
+
+### Music fixes and controls
+- **YouTube skipping fixed:** OmniReader now sends YouTube the page address that embedded players need, so far fewer videos are skipped. Videos that failed before now play.
+- **Media controls:** previous, play/pause and next buttons plus a volume slider under the mini player in the bottom-left corner. They work with YouTube and Spotify.
+- **More variety:** each mood plays through at least six different tracks (borrowing from similar moods if needed) and puts recently heard tracks last, so you don't hear the same song on repeat.
+- **Spotify without a soundtrack album:** it collects matching songs from Spotify and plays them one by one.
+
 ## 2026-12-11 (evening)
 
 ### YouTube, now playing and album details
