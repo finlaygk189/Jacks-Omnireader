@@ -1,5 +1,5 @@
 /* Public app shell only. Private JSON is cached explicitly, per account, in IndexedDB. */
-const SHELL = 'omnireader-shell-64f99da4d6b7b58b';
+const SHELL = 'omnireader-shell-64f99da4d6b7b58b-pan1';
 const DOWNLOAD_PREFIX = 'omnireader-downloads-';
 const READER_ASSETS = ["/assets/AppUpdatePanel-C8zDA2nW.js","/assets/PdfReader-D1jX9dOJ.js","/assets/index-DjGp3Qm5.js","/assets/pdf.worker.min-CIqJB0yW.mjs"];
 const SHELL_FILES = [...READER_ASSETS, '/', '/boot.js', '/manifest.webmanifest', '/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/fonts/literata/Literata.woff2'];
@@ -13,7 +13,7 @@ async function isAppShell(response) {
 async function cacheShellFiles(cache, paths) {
   await Promise.all(paths.map(async path => {
     // Redirects must never replace a JS/CSS cache entry with an unrelated page.
-    const response = await fetch(path, {credentials:'same-origin', redirect:'error'});
+    const response = await fetch(path, {credentials:'same-origin', redirect:'error', cache:'reload'});
     if (!response.ok || response.redirected) throw new Error('The reader asset could not be verified.');
     await cache.put(path, response);
   }));
