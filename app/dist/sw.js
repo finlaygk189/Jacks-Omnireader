@@ -1,5 +1,5 @@
 /* Public app shell only. Private JSON is cached explicitly, per account, in IndexedDB. */
-const SHELL = 'omnireader-shell-64f99da4d6b7b58b-pan7';
+const SHELL = 'omnireader-shell-64f99da4d6b7b58b-pan8';
 const DOWNLOAD_PREFIX = 'omnireader-downloads-';
 const READER_ASSETS = ["/assets/AppUpdatePanel-C8zDA2nW.js","/assets/PdfReader-D1jX9dOJ.js","/assets/index-DjGp3Qm5.js","/assets/pdf.worker.min-CIqJB0yW.mjs"];
 const SHELL_FILES = [...READER_ASSETS, '/', '/boot.js', '/dock.js', '/autoscroll.js', '/free-pan.js', '/panels.js', '/music.js', '/music-worker.js', '/jacks-nav.js', '/stats.js', '/anime.js', '/manifest.webmanifest', '/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/fonts/literata/Literata.woff2'];

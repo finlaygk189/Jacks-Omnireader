@@ -257,7 +257,9 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
     const state = randomBytes(32).toString('hex');
     db.prepare('DELETE FROM anilist_oauth WHERE expires_at<?').run(Date.now());
     db.prepare('INSERT INTO anilist_oauth VALUES(?,?,?,?,?)').run(digest(state),req.user!.id,connection(req),redirect,Date.now()+600000);
-    res.json({url:`https://anilist.co/api/v2/oauth/authorize?${new URLSearchParams({client_id:id,response_type:'token',redirect_uri:redirect,state})}`});
+    // Jacks-Omnireader: AniList's implicit grant only takes client_id and response_type;
+    // extra parameters fail with "unsupported_grant_type". The page keeps the state itself.
+    res.json({url:`https://anilist.co/api/v2/oauth/authorize?${new URLSearchParams({client_id:id,response_type:'token'})}`,state});
   });
   router.post('/complete', async (req, res) => {
     const body = z.object({state:z.string().regex(/^[a-f0-9]{64}$/),token:z.string().min(1).max(10000),expiresIn:z.number().int().positive().max(366*86400)}).parse(req.body);
