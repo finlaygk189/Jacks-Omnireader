@@ -25,6 +25,7 @@ const statuses: Record<string, string> = {
 export function createAniList(db: DB, dataDir: string, production: boolean, _origin?: string, _allowLan=false, canConfigure:(req:Request)=>boolean=()=>false) {
   db.exec(`CREATE TABLE IF NOT EXISTS anilist_browser_accounts(user_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, token TEXT NOT NULL, viewer_json TEXT NOT NULL, auto_sync INTEGER NOT NULL DEFAULT 0, last_sync TEXT, last_error TEXT);
   CREATE TABLE IF NOT EXISTS anilist_links(user_id TEXT NOT NULL REFERENCES users(id),title_id TEXT NOT NULL,media_id INTEGER NOT NULL,PRIMARY KEY(user_id,title_id));
+  CREATE TABLE IF NOT EXISTS jacks_anilist_hints(user_id TEXT NOT NULL,name TEXT NOT NULL,media_id INTEGER NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,name));
   CREATE TABLE IF NOT EXISTS anilist_oauth(state_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,cookie_hash TEXT NOT NULL,redirect_uri TEXT NOT NULL,expires_at INTEGER NOT NULL);`);
   const appConfigPath = join(dataDir, 'anilist-app.json');
   const validClientId = (value:unknown):value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value);
@@ -204,7 +205,17 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
     return result.SaveMediaListEntry;
   }
   const router = Router();
-  const connectionKey = (uid: string, cookie: unknown) => typeof cookie === 'string' && /^[a-f0-9]{64}$/.test(cookie) ? digest(uid+':'+cookie) : '';
+  // Jacks-Omnireader: one AniList connection per profile, shared by the PC, phone and laptop
+  // (upstream kept one per browser). The browser cookie is no longer part of the key.
+  const connectionKey = (uid: string, _cookie?: unknown) => digest(uid + ':profile');
+  // Carry over a connection made before this change (newest valid one wins).
+  for (const user of db.prepare('SELECT id FROM users').all() as any[]) {
+    const key = connectionKey(String(user.id));
+    if (db.prepare('SELECT 1 FROM anilist_browser_accounts WHERE user_id=?').get(key)) continue;
+    const old: any = db.prepare('SELECT * FROM anilist_browser_accounts WHERE expires_at>? ORDER BY expires_at DESC LIMIT 1').get(Date.now());
+    if (old) db.prepare('INSERT INTO anilist_browser_accounts(user_id,expires_at,token,viewer_json,auto_sync,last_sync,last_error) VALUES(?,?,?,?,?,?,?)')
+      .run(key, old.expires_at, old.token, old.viewer_json, old.auto_sync, old.last_sync, old.last_error);
+  }
   const connection = (req: Request) => connectionKey(req.user!.id, req.cookies.omni_anilist_browser);
   router.use(requireUser);
   router.use((req, res, next) => {
@@ -372,6 +383,34 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
     if (found?.MediaList?.id) await graph('mutation($id:Int){DeleteMediaListEntry(id:$id){deleted}}', { id: found.MediaList.id }, token);
     res.json({ ok: true });
   });
+  // Manga you're reading on AniList that OmniReader doesn't know about yet.
+  router.get('/reading', async (req, res) => {
+    const uid = req.user!.id, token = tokenFor(connection(req));
+    const viewer = await graph('query{Viewer{id}}', {}, token);
+    const data = await graph(`query($userId:Int!){MediaListCollection(userId:$userId,type:MANGA,status_in:[CURRENT,REPEATING]){lists{entries{
+      mediaId progress updatedAt media{id format chapters title{userPreferred english romaji native} synonyms coverImage{large} countryOfOrigin}}}}}`, { userId: viewer.Viewer.id }, token);
+    const linked = new Set((db.prepare('SELECT media_id FROM anilist_links WHERE user_id=?').all(uid) as any[]).map(r => Number(r.media_id)));
+    const known = new Set<string>();
+    for (const r of db.prepare('SELECT title_json FROM library WHERE user_id=?').all(uid) as any[]) {
+      try { const t = JSON.parse(String(r.title_json)); for (const n of [t.title, ...(t.altTitles || [])]) if (plain(n)) known.add(plain(n)); } catch { /* skip */ }
+    }
+    const entries = (data.MediaListCollection?.lists || []).flatMap((l: any) => l.entries)
+      .filter((e: any) => !linked.has(e.mediaId) && ![e.media.title.english, e.media.title.romaji, e.media.title.native, ...(e.media.synonyms || [])].some(n => known.has(plain(n))))
+      .sort((a: any, b: any) => (b.updatedAt || 0) - (a.updatedAt || 0))
+      .map((e: any) => ({ mediaId: e.mediaId, progress: e.progress || 0, chapters: e.media.chapters, updatedAt: e.updatedAt, format: e.media.format,
+        country: e.media.countryOfOrigin, title: e.media.title.english || e.media.title.userPreferred || e.media.title.romaji,
+        altTitles: [e.media.title.romaji, e.media.title.english, ...(e.media.synonyms || [])].filter(Boolean), coverUrl: e.media.coverImage?.large }));
+    res.json({ entries });
+  });
+  // Remember which AniList entry a series came from, so it links to exactly that one.
+  router.post('/hint', (req, res) => {
+    const input = z.object({ mediaId: z.number().int().positive(), names: z.array(z.string().max(300)).min(1).max(12) }).strict().parse(req.body);
+    for (const name of input.names.map(plain).filter(n => n.length >= 2))
+      db.prepare('INSERT INTO jacks_anilist_hints VALUES(?,?,?,?) ON CONFLICT(user_id,name) DO UPDATE SET media_id=excluded.media_id,created_at=excluded.created_at')
+        .run(req.user!.id, name, input.mediaId, Date.now());
+    for (const key of [...triedLinks.keys()]) if (key.startsWith(req.user!.id + ':')) triedLinks.delete(key);
+    res.json({ ok: true });
+  });
   router.get('/viewer-stats', async (req, res) => {
     const data = await graph(`query{Viewer{name siteUrl avatar{large} statistics{
       anime{count episodesWatched minutesWatched meanScore genres(limit:6,sort:COUNT_DESC){genre count}}
@@ -407,6 +446,11 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
     const names = new Set([title.title, ...(title.altTitles || [])].map(plain).filter((n: string) => n.length >= 2));
     if (!names.size) return false;
     const novel = title.format === 'novel';
+    // A series opened from AniList (Continue from AniList, or an anime's source manga) links to that exact entry.
+    for (const name of names) {
+      const hint: any = db.prepare('SELECT media_id FROM jacks_anilist_hints WHERE user_id=? AND name=?').get(uid, name);
+      if (hint) { db.prepare('INSERT INTO anilist_links VALUES(?,?,?) ON CONFLICT(user_id,title_id) DO NOTHING').run(uid, titleId, Number(hint.media_id)); return true; }
+    }
     const data = await graph('query($search:String!){Page(perPage:10){media(search:$search,type:MANGA){id format title{english romaji native} synonyms}}}', { search: title.title });
     const found = (data.Page?.media || []).filter((m: any) => (m.format === 'NOVEL') === novel &&
       [m.title?.english, m.title?.romaji, m.title?.native, ...(m.synonyms || [])].some(n => names.has(plain(n))));
