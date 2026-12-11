@@ -21,6 +21,11 @@
   };
   const SWITCH_AFTER_MS = 40_000;   // minimum time on a mood before auto mode changes it
   const WINDOW = 3;                 // pages averaged before deciding the mood
+  const STANDOUT = 1.35;            // a mood must score this many times its usual level
+  // The image model scores some moods high on almost every page (any girl reads a bit
+  // "romantic"), so each mood is judged against its usual level for the series instead.
+  // Starting levels come from a Rent-A-Girlfriend chapter; they adapt per series as you read.
+  const PRIOR = { calm: 0.03, comedy: 0.18, romantic: 0.45, tense: 0.1, sad: 0.22 };
 
   /* ---------- state ---------- */
   const load = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.getItem(k) || '{}') }; } catch { return { ...d }; } };
@@ -210,13 +215,21 @@
     classifying = true;
     try {
       const scores = await classify(src);
-      st.history.push(scores);
+      const t = titleCfg();
+      const base = t.baseline || (t.baseline = { ...PRIOR, n: 0 });
+      st.history.push(Object.fromEntries(MOODS.map(m => [m, (scores[m] || 0) / Math.max(base[m], 0.03)])));
       if (st.history.length > WINDOW) st.history.shift();
-      const avg = Object.fromEntries(MOODS.map(m => [m, st.history.reduce((s, h) => s + (h[m] || 0), 0) / st.history.length]));
-      const [top, p] = Object.entries(avg).sort((a, b) => b[1] - a[1])[0];
-      st.detected = `${MOOD_LABEL[top]} ${Math.round(p * 100)}%`;
+      // Learn this series' usual levels: quickly at first, then slowly.
+      const a = base.n < 20 ? 0.15 : 0.04;
+      for (const m of MOODS) base[m] = base[m] * (1 - a) + (scores[m] || 0) * a;
+      base.n++; save();
+      const avg = Object.fromEntries(MOODS.map(m => [m, st.history.reduce((s, h) => s + h[m], 0) / st.history.length]));
+      // Calm is the default for ordinary pages; the other moods have to stand out.
+      const [cand, lift] = MOODS.filter(m => m !== 'calm').map(m => [m, avg[m]]).sort((x, y) => y[1] - x[1])[0];
+      const top = lift >= STANDOUT ? cand : 'calm';
+      st.detected = top === 'calm' ? 'Calm (nothing stands out)' : `${MOOD_LABEL[top]} (${lift.toFixed(1)}× usual)`;
       const due = !st.playingMood || Date.now() - st.lastSwitch > SWITCH_AFTER_MS;
-      if (top !== st.mood && p >= 0.3 && due) setMood(top, false); else render();
+      if (top !== st.mood && due) setMood(top, false); else render();
     } catch (e) { st.modelNote = 'Mood detection error: ' + e.message; render(); }
     finally { classifying = false; }
   }
