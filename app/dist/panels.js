@@ -165,6 +165,7 @@
     view.data = data;
     view.panel = panel === 'last' ? data.panels.length - 1 : panel;
     if (changed || !view.img.src) view.img.src = data.im.src;
+    document.documentElement.dataset.omPanelSrc = data.im.src; // lets the soundtrack follow panel view
     place(!changed);
     // Warm up the next page so stepping onto it is instant.
     if (view.pages[index + 1]) panelsFor(view.pages[index + 1]).catch(() => {});
@@ -218,6 +219,7 @@
     if (!view) return;
     const target = view.current || view.pages[view.page];
     view.root.remove();
+    delete document.documentElement.dataset.omPanelSrc;
     view = null;
     target?.scrollIntoView({ block: 'start' });
   }
