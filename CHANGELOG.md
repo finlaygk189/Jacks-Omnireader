@@ -2,6 +2,18 @@
 
 Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 
+## 2026-12-11 (later)
+
+### Panel-by-panel reading
+- New ▣ Panels button in the comic reader (or press P), like Marvel Unlimited's Smart Panels.
+- Finds panels from the gutters between them and shows one at a time, zoomed to fit the screen, with the rest of the page hidden.
+- Follows the reading direction (right-to-left for manga) and moves on to the next page automatically.
+- Controls: → / Space / D / click right / scroll down for next; ← / A / click left / scroll up for previous; swipe on touch screens; Esc or P to close, which returns you to that page.
+
+### Free panning
+- Mouse-dragging sideways in the comic reader can now go past the edge of the page, up to three-quarters of a screen width either way, even when the page isn't zoomed.
+- Double-click the page to re-centre it.
+
 ## 2026-12-11
 
 ### Ultrawide support
