@@ -1,0 +1,185 @@
+// Jacks-Omnireader: the Anime tab. Catalogue data comes from AniList's public API;
+// watch progress is kept per profile here, and mirrored to AniList by the client
+// through /api/anilist when the browser is connected.
+import { Router, type Request } from 'express';
+import { z } from 'zod';
+import type { DB } from './db';
+import { youtubeSearch, youtubeEmbeddable } from './youtube';
+
+const CARD = `id title{romaji english native userPreferred} coverImage{large extraLarge color}
+ format status episodes duration season seasonYear averageScore popularity genres
+ nextAiringEpisode{episode airingAt timeUntilAiring}`;
+
+const cache = new Map<string, { at: number; data: any }>();
+const TTL = 15 * 60_000;
+
+class AnimeError extends Error { constructor(message: string, public status = 502) { super(message); } }
+
+async function anilist(query: string, variables: Record<string, unknown>, ttl = TTL) {
+  const key = query.length + ':' + JSON.stringify(variables) + query.slice(0, 80);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.data;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(15_000),
+    }).catch(() => null);
+    if (!response) throw new AnimeError('AniList could not be reached. Check your connection.');
+    if (response.status === 429 && attempt === 0) {
+      const wait = Math.min(Number(response.headers.get('retry-after')) || 5, 30);
+      await new Promise(resolve => setTimeout(resolve, wait * 1000));
+      continue;
+    }
+    const body: any = await response.json().catch(() => ({}));
+    if (!response.ok || body.errors) {
+      if (hit) return hit.data;
+      throw new AnimeError(response.status === 429 ? 'AniList is busy. Try again in a minute.' : 'AniList returned an error.');
+    }
+    if (cache.size > 400) cache.delete(cache.keys().next().value!);
+    cache.set(key, { at: Date.now(), data: body.data });
+    return body.data;
+  }
+  throw new AnimeError('AniList is busy. Try again in a minute.');
+}
+
+function season(date = new Date(), offset = 0) {
+  const names = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
+  let index = Math.floor(date.getUTCMonth() / 3) + offset, year = date.getUTCFullYear();
+  while (index > 3) { index -= 4; year++; }
+  return { season: names[index], seasonYear: year };
+}
+
+const SHELVES: Record<string, () => { sort: string; extra?: Record<string, unknown> }> = {
+  season: () => ({ sort: 'POPULARITY_DESC', extra: season() }),
+  trending: () => ({ sort: 'TRENDING_DESC' }),
+  popular: () => ({ sort: 'POPULARITY_DESC' }),
+  top: () => ({ sort: 'SCORE_DESC' }),
+  upcoming: () => ({ sort: 'POPULARITY_DESC', extra: season(new Date(), 1) }),
+};
+
+// Channels that upload full episodes legally. Uploads are region-locked by the owner.
+const OFFICIAL = /^(muse asia|muse india|ani-one asia|ani-one ultra|ani-one|tms anime|toei animation|gundam ?info|crunchyroll|crunchyroll collection|animeonegai|pony canyon|aniplex|kadokawa anime|toho animation|bandai namco filmworks|gaga|netflix anime|ytv anime|tv tokyo|tokyo mx|anime central|discotek media|retrocrush|anime by aniplus|pierrot)\b/i;
+const episodeNumber = (name: string) => {
+  const match = name.match(/\b(?:episode|ep\.?|第)\s*(\d{1,4})/i);
+  return match ? Number(match[1]) : undefined;
+};
+
+const STATUS = z.enum(['CURRENT', 'PLANNING', 'COMPLETED', 'DROPPED', 'PAUSED', 'REPEATING']);
+const mediaInfo = z.object({
+  title: z.string().max(300),
+  coverUrl: z.string().max(1000).optional(),
+  episodes: z.number().int().min(0).max(10000).nullish(),
+  duration: z.number().int().min(0).max(1000).nullish(),
+  format: z.string().max(40).nullish(),
+});
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export function animeRoutes(db: DB) {
+  db.exec(`CREATE TABLE IF NOT EXISTS jacks_anime_list(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, media_id INTEGER NOT NULL,
+    status TEXT NOT NULL, progress INTEGER NOT NULL DEFAULT 0, score REAL, title TEXT NOT NULL, cover_url TEXT, episodes INTEGER, duration INTEGER,
+    format TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY(user_id,media_id));
+  CREATE TABLE IF NOT EXISTS jacks_watch_log(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL, media_id INTEGER NOT NULL,
+    episodes INTEGER NOT NULL, minutes INTEGER NOT NULL, PRIMARY KEY(user_id,day,media_id));`);
+  const router = Router();
+  const uid = (req: Request) => req.user!.id;
+  const row = (r: any) => r && ({ mediaId: Number(r.media_id), status: r.status, progress: Number(r.progress), score: r.score == null ? null : Number(r.score),
+    title: r.title, coverUrl: r.cover_url, episodes: r.episodes == null ? null : Number(r.episodes), duration: r.duration == null ? null : Number(r.duration),
+    format: r.format, updatedAt: Number(r.updated_at) });
+
+  router.get('/browse', async (req, res) => {
+    const shelf = z.enum(Object.keys(SHELVES) as [string, ...string[]]).parse(req.query.shelf);
+    const page = z.coerce.number().int().min(1).max(50).default(1).parse(req.query.page);
+    const { sort, extra } = SHELVES[shelf]();
+    const data = await anilist(`query($page:Int,$sort:[MediaSort],$season:MediaSeason,$seasonYear:Int){Page(page:$page,perPage:24){pageInfo{hasNextPage}
+      media(type:ANIME,isAdult:false,sort:$sort,season:$season,seasonYear:$seasonYear){${CARD}}}}`, { page, sort: [sort], ...extra });
+    res.json({ media: data.Page.media, hasMore: data.Page.pageInfo.hasNextPage, ...(extra || {}) });
+  });
+  router.get('/search', async (req, res) => {
+    const q = z.string().trim().min(1).max(120).parse(req.query.q);
+    const page = z.coerce.number().int().min(1).max(20).default(1).parse(req.query.page);
+    const data = await anilist(`query($q:String,$page:Int){Page(page:$page,perPage:24){pageInfo{hasNextPage}
+      media(type:ANIME,isAdult:false,search:$q,sort:[SEARCH_MATCH,POPULARITY_DESC]){${CARD}}}}`, { q, page });
+    res.json({ media: data.Page.media, hasMore: data.Page.pageInfo.hasNextPage });
+  });
+  router.get('/media/:id', async (req, res) => {
+    const id = z.coerce.number().int().positive().max(2147483647).parse(req.params.id);
+    const data = await anilist(`query($id:Int){Media(id:$id,type:ANIME){${CARD} bannerImage description siteUrl source synonyms
+      startDate{year month day} endDate{year month day} studios(isMain:true){nodes{name}} trailer{id site}
+      externalLinks{site url type language icon color} streamingEpisodes{title thumbnail url site}
+      relations{edges{relationType node{id type format status title{userPreferred english romaji} coverImage{large}}}}
+      recommendations(sort:RATING_DESC,perPage:12){nodes{mediaRecommendation{${CARD}}}}}}`, { id }, 5 * 60_000);
+    if (!data.Media) throw new AnimeError('Anime not found.', 404);
+    const entry = row(db.prepare('SELECT * FROM jacks_anime_list WHERE user_id=? AND media_id=?').get(uid(req), id));
+    res.json({ media: data.Media, entry: entry || null });
+  });
+  router.get('/media/:id/youtube', async (req, res) => {
+    const names = z.array(z.string().trim().min(1).max(200)).min(1).max(3).parse([req.query.title, req.query.alt].flat().filter(Boolean));
+    const found = new Map<string, { id: string; type: string; name: string; by: string; episode?: number; count?: number }>();
+    for (const name of names) {
+      for (const q of [`${name} episode 1`, `${name} full episode`]) {
+        const items = await youtubeSearch(q, false).catch(() => []);
+        for (const item of items) if (OFFICIAL.test(item.by || '') && !found.has(item.id)) {
+          const lower = item.name.toLowerCase();
+          // Must name the show; skip clips, trailers and recaps.
+          if (!names.some(n => lower.includes(n.toLowerCase().slice(0, 18)))) continue;
+          if (item.type === 'video' && !/episode|ep\.?\s*\d|第\s*\d|full/i.test(item.name)) continue;
+          found.set(item.id, { ...item, episode: episodeNumber(item.name) });
+        }
+      }
+      if (found.size >= 6) break;
+    }
+    const videos = [...found.values()];
+    const playable = new Set(await youtubeEmbeddable(videos.filter(v => v.type === 'video').map(v => v.id)).catch(() => videos.map(v => v.id)));
+    res.json({ results: videos.filter(v => v.type !== 'video' || playable.has(v.id))
+      .sort((a, b) => (a.type === 'playlist' ? -1 : 0) - (b.type === 'playlist' ? -1 : 0) || (a.episode ?? 9999) - (b.episode ?? 9999)) });
+  });
+
+  router.get('/list', (req, res) => {
+    res.json({ entries: db.prepare('SELECT * FROM jacks_anime_list WHERE user_id=? ORDER BY updated_at DESC').all(uid(req)).map(row) });
+  });
+  router.put('/list/:id', (req, res) => {
+    const mediaId = z.coerce.number().int().positive().max(2147483647).parse(req.params.id);
+    const input = z.object({ status: STATUS, progress: z.number().int().min(0).max(10000), score: z.number().min(0).max(10).nullish(),
+      media: mediaInfo, day }).strict().parse(req.body);
+    const before = row(db.prepare('SELECT * FROM jacks_anime_list WHERE user_id=? AND media_id=?').get(uid(req), mediaId));
+    const progress = input.media.episodes ? Math.min(input.progress, input.media.episodes) : input.progress;
+    db.prepare(`INSERT INTO jacks_anime_list VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,media_id) DO UPDATE SET status=excluded.status,
+      progress=excluded.progress,score=excluded.score,title=excluded.title,cover_url=excluded.cover_url,episodes=excluded.episodes,
+      duration=excluded.duration,format=excluded.format,updated_at=excluded.updated_at`).run(uid(req), mediaId, input.status, progress,
+      input.score ?? before?.score ?? null, input.media.title, input.media.coverUrl ?? null, input.media.episodes ?? null,
+      input.media.duration ?? null, input.media.format ?? null, Date.now());
+    const watched = progress - (before?.progress ?? 0);
+    if (watched > 0) db.prepare(`INSERT INTO jacks_watch_log VALUES(?,?,?,?,?) ON CONFLICT(user_id,day,media_id) DO UPDATE SET
+      episodes=episodes+excluded.episodes,minutes=minutes+excluded.minutes`).run(uid(req), input.day, mediaId, watched, watched * (input.media.duration || 24));
+    res.json({ entry: row(db.prepare('SELECT * FROM jacks_anime_list WHERE user_id=? AND media_id=?').get(uid(req), mediaId)) });
+  });
+  router.delete('/list/:id', (req, res) => {
+    const mediaId = z.coerce.number().int().positive().parse(req.params.id);
+    db.prepare('DELETE FROM jacks_anime_list WHERE user_id=? AND media_id=?').run(uid(req), mediaId);
+    res.json({ ok: true });
+  });
+  // Bring in an AniList list. The newer side wins; imports never count as watch time.
+  router.post('/list/import', (req, res) => {
+    const entries = z.array(z.object({ mediaId: z.number().int().positive(), status: STATUS, progress: z.number().int().min(0).max(10000),
+      score: z.number().min(0).max(10).nullish(), updatedAt: z.number().int().min(0), media: mediaInfo })).max(5000).parse(req.body.entries);
+    let changed = 0;
+    for (const entry of entries) {
+      const local: any = db.prepare('SELECT updated_at FROM jacks_anime_list WHERE user_id=? AND media_id=?').get(uid(req), entry.mediaId);
+      if (local && Number(local.updated_at) >= entry.updatedAt * 1000) continue;
+      db.prepare(`INSERT INTO jacks_anime_list VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,media_id) DO UPDATE SET status=excluded.status,
+        progress=excluded.progress,score=excluded.score,title=excluded.title,cover_url=excluded.cover_url,episodes=excluded.episodes,
+        duration=excluded.duration,format=excluded.format,updated_at=excluded.updated_at`).run(uid(req), entry.mediaId, entry.status, entry.progress,
+        entry.score || null, entry.media.title, entry.media.coverUrl ?? null, entry.media.episodes ?? null, entry.media.duration ?? null,
+        entry.media.format ?? null, entry.updatedAt * 1000);
+      changed++;
+    }
+    res.json({ changed });
+  });
+  router.use((error: any, _req: Request, res: any, _next: any) => {
+    res.status(error instanceof z.ZodError ? 400 : error.status || 500)
+      .json({ error: { message: error instanceof z.ZodError ? 'Invalid anime request.' : error instanceof AnimeError ? error.message : 'Anime request failed.' } });
+  });
+  return router;
+}

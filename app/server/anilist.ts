@@ -338,6 +338,44 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
       message: 'Linked reading statuses imported. Exact reader positions were preserved.',
     });
   });
+  // Jacks-Omnireader: anime list, progress and lifetime stats for the Anime and Stats tabs.
+  const animeStatus = z.enum(['CURRENT','PLANNING','COMPLETED','DROPPED','PAUSED','REPEATING']);
+  router.get('/anime-list', async (req, res) => {
+    const token = tokenFor(connection(req));
+    const viewer = await graph('query{Viewer{id}}', {}, token);
+    const data = await graph(`query($userId:Int!){MediaListCollection(userId:$userId,type:ANIME){lists{entries{mediaId status progress
+      score(format:POINT_10_DECIMAL) updatedAt media{id title{userPreferred english romaji} coverImage{large} episodes duration format}}}}}`,
+      { userId: viewer.Viewer.id }, token);
+    const seen = new Set<number>();
+    const entries = (data.MediaListCollection?.lists || []).flatMap((list: any) => list.entries)
+      .filter((e: any) => !seen.has(e.mediaId) && seen.add(e.mediaId))
+      .map((e: any) => ({ mediaId: e.mediaId, status: e.status, progress: e.progress || 0, score: e.score || null, updatedAt: e.updatedAt || 0,
+        media: { title: e.media.title.english || e.media.title.userPreferred || e.media.title.romaji, coverUrl: e.media.coverImage?.large,
+          episodes: e.media.episodes, duration: e.media.duration, format: e.media.format } }));
+    res.json({ entries });
+  });
+  router.put('/anime-entry', async (req, res) => {
+    const input = z.object({ mediaId: z.number().int().positive(), status: animeStatus, progress: z.number().int().min(0).max(10000),
+      score: z.number().min(0).max(10).nullish() }).strict().parse(req.body);
+    const data = await graph(`mutation($mediaId:Int,$status:MediaListStatus,$progress:Int${input.score != null ? ',$score:Float' : ''}){
+      SaveMediaListEntry(mediaId:$mediaId,status:$status,progress:$progress${input.score != null ? ',score:$score' : ''}){id status progress}}`,
+      { mediaId: input.mediaId, status: input.status, progress: input.progress, ...(input.score != null ? { score: input.score } : {}) }, tokenFor(connection(req)));
+    res.json({ entry: data.SaveMediaListEntry });
+  });
+  router.delete('/anime-entry/:mediaId', async (req, res) => {
+    const mediaId = z.coerce.number().int().positive().parse(req.params.mediaId);
+    const token = tokenFor(connection(req));
+    const viewer = await graph('query{Viewer{id}}', {}, token);
+    const found = await graph('query($userId:Int,$mediaId:Int){MediaList(userId:$userId,mediaId:$mediaId){id}}', { userId: viewer.Viewer.id, mediaId }, token).catch(() => null);
+    if (found?.MediaList?.id) await graph('mutation($id:Int){DeleteMediaListEntry(id:$id){deleted}}', { id: found.MediaList.id }, token);
+    res.json({ ok: true });
+  });
+  router.get('/viewer-stats', async (req, res) => {
+    const data = await graph(`query{Viewer{name siteUrl avatar{large} statistics{
+      anime{count episodesWatched minutesWatched meanScore genres(limit:6,sort:COUNT_DESC){genre count}}
+      manga{count chaptersRead volumesRead meanScore genres(limit:6,sort:COUNT_DESC){genre count}}}}}`, {}, tokenFor(connection(req)));
+    res.json(data.Viewer);
+  });
   router.use((error: any, req: Request, res: Response, _next: NextFunction) => {
     if (error.status === 401) db.prepare('UPDATE anilist_browser_accounts SET expires_at=0 WHERE user_id=?').run(connection(req));
     res
