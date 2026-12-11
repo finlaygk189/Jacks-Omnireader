@@ -6,6 +6,9 @@ import { Transform, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { dirname, join, resolve } from 'node:path';
 
+// Jacks-Omnireader is a personal build: upstream application updates would
+// overwrite its local changes, so update checks and installs are disabled.
+const updatesDisabled = true;
 const releaseApi = 'https://api.github.com/repos/TheProPizza/OmniReader/releases/latest';
 const archiveName = 'OmniReader-Windows.zip';
 const maxArchiveBytes = 1024 * 1024 * 1024;
@@ -55,6 +58,8 @@ export class AppUpdater {
     existsSync(resolve('packaged.json'));
 
   private async latest(force = false): Promise<Release | null> {
+    // Personal build: never contact the upstream release feed.
+    if (updatesDisabled) return null;
     if (!force && Date.now() - this.checkedAt < 24 * 60 * 60 * 1000) return this.release;
     const response = await fetch(releaseApi, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'OmniReader-Updater' },
@@ -109,6 +114,7 @@ export class AppUpdater {
   }
 
   async install(): Promise<{ version: string }> {
+    if (updatesDisabled) throw Error('Application updates are turned off in this personal build.');
     if (!this.packaged) throw Error('One-click installation is only available in the packaged Windows app.');
     if (this.busy) throw Error('An update is already being installed.');
     this.busy = true;
