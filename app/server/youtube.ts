@@ -61,11 +61,17 @@ export async function youtubePlaylist(id: string): Promise<{ name: string; track
   if (!name) name = String(data?.metadata?.playlistMetadataRenderer?.title || 'YouTube playlist');
   const tracks: { id: string; name: string }[] = [];
   const seen = new Set<string>();
+  const push = (id: string, name: string) => { if (id && name && !seen.has(id)) { seen.add(id); tracks.push({ id, name }); } };
   walk(data, (k, v) => {
-    if (k === 'playlistVideoRenderer' && v?.videoId && !seen.has(v.videoId) && v.isPlayable !== false) {
-      seen.add(v.videoId);
-      tracks.push({ id: v.videoId, name: text(v.title) });
-    }
+    // Older layout.
+    if (k === 'playlistVideoRenderer' && v?.videoId && v.isPlayable !== false) push(v.videoId, text(v.title));
+    // Newer layout: each video is a "lockup" view model.
+    else if (k === 'lockupViewModel' && v?.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' && v?.contentId)
+      push(v.contentId, text(v.metadata?.lockupMetadataViewModel?.title));
+  });
+  // Last resort for layouts we don't know yet: anything with a video id and a title.
+  if (!tracks.length) walk(data, (_k, v) => {
+    if (v && typeof v === 'object' && typeof v.videoId === 'string' && v.title) push(v.videoId, text(v.title));
   });
   return { name, tracks: tracks.filter(t => idPattern.test(t.id) && t.name && !/^\[(deleted|private) video\]$/i.test(t.name)) };
 }
