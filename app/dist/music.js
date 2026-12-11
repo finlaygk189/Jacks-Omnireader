@@ -512,7 +512,7 @@
         if (j) st.paused = !j.is_playing;
         st.now = it && (j.is_playing || st.playingMood) ? {
           track: it.name, by: (it.artists || []).map(a => a.name).join(', '),
-          album: it.album?.name || '', link: it.album?.external_urls?.spotify || (it.album?.id ? `https://open.spotify.com/album/${it.album.id}` : ''),
+          album: it.album?.name || '', art: (it.album?.images || []).slice(-2)[0]?.url || it.album?.images?.[0]?.url || '', link: it.album?.external_urls?.spotify || (it.album?.id ? `https://open.spotify.com/album/${it.album.id}` : ''),
           linkLabel: 'Open album on Spotify',
         } : null;
       } else st.now = null;
@@ -613,6 +613,12 @@
   #om-np{position:fixed;left:max(16px,env(safe-area-inset-left));bottom:calc(92px + env(safe-area-inset-bottom));z-index:1003;max-width:min(360px,calc(100vw - 32px));font:12px Inter,system-ui,sans-serif;color:var(--r-text,#e9e5dd);background:var(--r-surface,#202123);border:1px solid var(--r-border,#ffffff22);border-radius:12px;padding:8px 10px;box-shadow:0 4px 16px #0005}
   #om-np .om-np-video{display:none;margin-bottom:6px;border-radius:8px;overflow:hidden;line-height:0}
   #om-np.has-yt .om-np-video{display:block}
+  #om-np .om-np-art{display:none;gap:10px;align-items:center;width:240px;margin-bottom:6px}
+  #om-np.has-sp .om-np-art{display:flex}
+  #om-np .om-np-art img{width:64px;height:64px;border-radius:6px;object-fit:cover;flex:none;background:#0003}
+  #om-np .om-np-art .big{font-size:14px;font-weight:700;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  #om-np .om-np-art .by{opacity:.8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #om-np .om-np-art .src{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#1ed760;margin-bottom:2px}
   #om-np .om-np-video iframe{width:240px;height:135px;border:0}
   #om-np .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #om-np .a{opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -635,7 +641,7 @@
   // The corner card is always in the page once music is set up, so YouTube's player keeps running.
   const corner = document.createElement('div');
   corner.id = 'om-np'; corner.className = 'om-hidden';
-  corner.innerHTML = `<div class="om-np-video"></div><div class="om-np-text"></div>
+  corner.innerHTML = `<div class="om-np-video"></div><div class="om-np-art"></div><div class="om-np-text"></div>
     <div class="om-np-ctrl"><button type="button" data-c="prev" title="Previous" aria-label="Previous track">⏮</button><button type="button" data-c="toggle" class="om-np-play" title="Play/pause" aria-label="Play or pause">⏸</button><button type="button" data-c="next" title="Next" aria-label="Next track">⏭</button>
     <span class="om-np-vol" title="Volume">🔊<input type="range" min="0" max="100" step="1" aria-label="Music volume"></span></div>`;
   corner.querySelector('.om-np-ctrl').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) control(b.dataset.c); });
@@ -659,7 +665,20 @@
     if (playBtn.textContent !== (playing ? '⏸' : '▶')) playBtn.textContent = playing ? '⏸' : '▶';
     if (document.activeElement !== volInput && volInput.value !== String(cfg.volume ?? 60)) volInput.value = String(cfg.volume ?? 60);
     const n = st.now;
-    corner.querySelector('.om-np-text').innerHTML = n
+    // The box at the top follows what's playing: the YouTube video, or the Spotify song.
+    const active = st.playingProvider || provider();
+    corner.classList.toggle('has-yt', active === 'youtube' && !!yt);
+    const sp = active === 'spotify' && !!n;
+    corner.classList.toggle('has-sp', sp);
+    if (sp) {
+      const html = `${n.art ? `<img src="${esc(n.art)}" alt="">` : ''}<div style="min-width:0"><div class="src">Spotify</div><div class="big" title="${esc(n.track)}">${esc(n.track)}</div><div class="by">${esc(n.by)}</div></div>`;
+      const art = corner.querySelector('.om-np-art');
+      if (art.dataset.key !== n.track + n.art) { art.innerHTML = html; art.dataset.key = n.track + n.art; }
+    }
+    if (active === 'spotify' && yt?.pauseVideo && [1, 3].includes(yt.getPlayerState?.())) try { yt.pauseVideo(); } catch { /* ignore */ }
+    corner.querySelector('.om-np-text').innerHTML = sp
+      ? `<div class="a">${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noreferrer" title="${esc(n.linkLabel)}">${esc(n.album)}</a>` : esc(n.album)}</div>`
+      : n
       ? `<div class="t" title="${esc(n.track)}">♪ ${esc(n.track)}</div><div class="a">${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noreferrer" title="${esc(n.linkLabel)}">${esc(n.album)}</a>` : esc(n.album)}${n.by ? ` · ${esc(n.by)}` : ''}</div>`
       : `<div class="a">${st.playingMood ? 'Loading…' : `Music ready: ${esc(titleCfg()?.source?.name || '')}`}</div>`;
   }
