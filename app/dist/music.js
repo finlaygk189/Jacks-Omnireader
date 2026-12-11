@@ -257,7 +257,8 @@
     corner.querySelector('.om-np-video').replaceChildren(box);
     yt = await new Promise(resolve => {
       const p = new YT.Player(box, {
-        width: '240', height: '135', host: 'https://www.youtube-nocookie.com',
+        // Standard (not privacy-mode) host so your YouTube sign-in, and Premium, apply: no ads with Premium.
+        width: '240', height: '135', host: 'https://www.youtube.com',
         playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
         events: {
           onReady: () => resolve(p),
@@ -506,7 +507,7 @@
       <p>Open OmniReader at <code>${esc(location.origin)}</code> when connecting, the same address as the redirect URI. Or choose YouTube above, which needs no account.</p>`;
       panel.innerHTML = h; return;
     }
-    if (p === 'youtube') h += `<p>Plays in a small YouTube player in the bottom-left corner. YouTube may show ads, and some videos can't be played outside YouTube; those are skipped.</p>`;
+    if (p === 'youtube') h += `<p>Plays in a small YouTube player in the bottom-left corner. With YouTube Premium, sign in at youtube.com in this browser and it plays without ads. Some videos can't be played outside YouTube; those are skipped.</p>`;
     h += `<label class="chk"><input type="checkbox" data-k="enabled" ${cfg.enabled ? 'checked' : ''}> Play music while reading</label>
     <label class="chk"><input type="checkbox" data-k="autoPick" ${cfg.autoPick ? 'checked' : ''}> Find each series' soundtrack automatically</label>
     <label class="chk"><input type="checkbox" data-k="auto" ${cfg.auto ? 'checked' : ''}> Follow the mood of the pages automatically</label>`;
