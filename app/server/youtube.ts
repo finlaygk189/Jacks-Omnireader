@@ -102,13 +102,17 @@ export async function youtubeChannel(query: string): Promise<{ channel: { id: st
   const direct = /^@[\w.-]{3,40}$/.test(query.trim()) ? query.trim() : '';
   if (!direct) {
     const data = await initialData('https://www.youtube.com/results?' + new URLSearchParams({ search_query: query, sp: 'EgIQAg==' }));
+    // Prefer the channel whose name or @handle matches what was typed; YouTube's first result can differ.
+    const found: { id: string; name: string; handle: string; avatar: string }[] = [];
     walk(data, (k, v) => {
-      if (id || k !== 'channelRenderer' || !v?.channelId) return;
-      id = v.channelId; name = text(v.title);
-      handle = String(v.subscriberCountText?.simpleText || '').startsWith('@') ? v.subscriberCountText.simpleText : (v.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl || '').replace(/^\//, '');
-      avatar = v.thumbnail?.thumbnails?.slice(-1)[0]?.url || '';
+      if (k !== 'channelRenderer' || !v?.channelId) return;
+      const h = String(v.subscriberCountText?.simpleText || '').startsWith('@') ? v.subscriberCountText.simpleText : (v.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl || '').replace(/^\//, '');
+      found.push({ id: v.channelId, name: text(v.title), handle: h, avatar: v.thumbnail?.thumbnails?.slice(-1)[0]?.url || '' });
     });
-    if (!id) return { channel: null, videos: [] };
+    const plain = (x: string) => x.toLowerCase().replace(/^@/, '').replace(/[^a-z0-9]/g, '');
+    const best = found.find(c => plain(c.name) === plain(query) || plain(c.handle) === plain(query)) || found[0];
+    if (!best) return { channel: null, videos: [] };
+    ({ id, name, handle, avatar } = best);
   }
   const page = await initialData(direct ? `https://www.youtube.com/${direct}/videos` : `https://www.youtube.com/channel/${id}/videos`);
   walk(page, (k, v) => {
@@ -127,7 +131,7 @@ export async function youtubeChannel(query: string): Promise<{ channel: { id: st
       videos.push({ type: 'video', id: v.contentId, name: text(meta?.title), by: name, views: parts.find(p => /view/i.test(p)) || '', when: parts.find(p => /ago/i.test(p)) || '' });
     }
   });
-  return { channel: id ? { id, name, handle, avatar } : null, videos: videos.filter(x => x.name && /^[A-Za-z0-9_-]{11}$/.test(x.id)).slice(0, 18) };
+  return { channel: id ? { id, name, handle, avatar: avatar.replace(/^\/\//, 'https://') } : null, videos: videos.filter(x => x.name && /^[A-Za-z0-9_-]{11}$/.test(x.id)).slice(0, 18) };
 }
 
 export function youtubeRoutes() {

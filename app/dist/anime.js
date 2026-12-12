@@ -175,7 +175,7 @@
   }
   function header(root, path, params, onSearch) {
     const q = params.get('q') || '';
-    root.insertAdjacentHTML('beforeend', `<div class="om-switch"><a href="/" data-go>Manga &amp; novels</a><a class="on" href="/#/anime" data-go>Anime</a></div><span class="eyebrow">WATCH</span><h1>Anime</h1>
+    root.insertAdjacentHTML('beforeend', `<div class="om-switch"><a href="/" data-go>Everything</a><a href="/#manga" data-go>Manga &amp; novels</a><a class="on" href="/#/anime" data-go>Anime</a></div><span class="eyebrow">WATCH</span><h1>Anime</h1>
       <div class="bar"><div class="om-q"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <input type="search" placeholder="Search anime…" value="${esc(q)}" aria-label="Search anime"></div>
         <div class="pills"><a href="/#/anime" data-go class="${!path && !q ? 'on' : ''}">Discover</a><a href="/#/anime/list" data-go class="${path === 'list' ? 'on' : ''}">My list</a></div></div>

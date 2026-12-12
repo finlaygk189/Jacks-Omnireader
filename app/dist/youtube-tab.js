@@ -5,8 +5,8 @@
 (() => {
   const api = (...a) => window.omViews.api(...a);
   const esc = v => window.omViews.esc(v);
-  const CACHE = 'omnireader:yt-cache';
-  const DEFAULT_CHANNELS = [{ q: 'GrandLineReview' }];
+  const CACHE = 'omnireader:yt-cache2';
+  const DEFAULT_CHANNELS = [{ q: '@GrandLineReview', name: 'GrandLineReview' }];
 
   const css = document.createElement('style');
   css.textContent = `
@@ -17,16 +17,21 @@
     .om-yt h2{font-size:17px;margin:0}
     .om-yt .head img{width:28px;height:28px;border-radius:50%}
     .om-yt .head .x{margin-left:auto;border:1px solid var(--border);background:var(--surface-raised);color:var(--muted);border-radius:7px;padding:4px 9px;cursor:pointer;font:inherit;font-size:12px}
-    .om-yt .row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(230px,260px);gap:14px;overflow-x:auto;padding-bottom:8px;scrollbar-width:thin}
+    .om-yt .row{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px 14px}
+    .om-yt .row.clip>.v.over{display:none}
+    .om-yt .more{margin-top:12px;padding:7px 14px;border:1px solid var(--border);border-radius:999px;background:none;color:var(--muted);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+    .om-yt .more:hover{color:var(--text);border-color:var(--accent)}
     .om-yt .v{display:block;color:inherit;text-decoration:none;min-width:0;cursor:pointer;background:none;border:0;padding:0;text-align:left;font:inherit}
-    .om-yt .v .th{position:relative;aspect-ratio:16/9;border-radius:9px;overflow:hidden;background:var(--surface-raised)}
+    .om-yt .v{display:block;width:100%}
+    .om-yt .v .th{display:block;position:relative;aspect-ratio:16/9;border-radius:9px;overflow:hidden;background:var(--surface-raised)}
     .om-yt .v img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s}
     .om-yt .v:hover img{transform:scale(1.04)}
     .om-yt .v .len{position:absolute;right:6px;bottom:6px;background:#000c;color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px}
     .om-yt .v b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;line-height:1.35;margin:8px 0 3px}
     .om-yt .v small{color:var(--muted);font-size:12px}
     .om-yt .add{display:flex;gap:8px;flex-wrap:wrap;margin:-4px 0 18px}
-    .om-yt .add input{flex:1;min-width:220px}
+    .om-yt .add input{flex:1;min-width:220px;width:auto}
+    .om-yt .head img{object-fit:cover;background:var(--surface-raised)}
     .om-yt .btn{padding:9px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-raised);color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
     .om-yt .note{color:var(--muted);font-size:13px}
     .om-yt-modal{position:fixed;inset:0;z-index:2000;background:#000d;display:flex;align-items:center;justify-content:center;padding:20px}
@@ -52,7 +57,7 @@
   const search = (q, newest) => cached(`s:${newest ? 1 : 0}:${q}`, () => api(`/api/yt/search?q=${encodeURIComponent(q)}${newest ? '&newest=1' : ''}`).then(r => r.items.filter(i => i.type === 'video')));
   const channel = q => cached(`c:${q}`, () => api(`/api/yt/channel?q=${encodeURIComponent(q)}`));
 
-  const card = v => `<button class="v" data-v="${esc(v.id)}" data-t="${esc(v.name)}"><span class="th"><img src="https://i.ytimg.com/vi/${esc(v.id)}/mqdefault.jpg" alt="" loading="lazy">${v.length ? `<span class="len">${esc(v.length)}</span>` : ''}</span>
+  const card = v => `<button class="v" data-v="${esc(v.id)}" data-t="${esc(v.name)}"><span class="th"><img src="https://i.ytimg.com/vi/${esc(v.id)}/hqdefault.jpg" alt="" loading="lazy">${v.length ? `<span class="len">${esc(v.length)}</span>` : ''}</span>
     <b>${esc(v.name)}</b><small>${esc([v.by, v.views, v.when].filter(Boolean).join(' · '))}</small></button>`;
 
   function play(id, title) {
@@ -69,6 +74,22 @@
     window.dispatchEvent(new CustomEvent('omnireader:video-playing'));
   }
 
+  // Show two rows of whatever fits the screen, with "Show more" for the rest.
+  function fill(box, videos, empty = 'Nothing found this time.') {
+    if (!videos.length) { box.innerHTML = `<p class="note">${esc(empty)}</p>`; return; }
+    box.innerHTML = videos.map(card).join('');
+    const cols = getComputedStyle(box).gridTemplateColumns.split(' ').length || 1;
+    const keep = cols * 2;
+    [...box.children].forEach((el, i) => el.classList.toggle('over', i >= keep));
+    box.classList.toggle('clip', videos.length > keep);
+    box.nextElementSibling?.classList.contains('more') && box.nextElementSibling.remove();
+    if (videos.length > keep) {
+      const more = document.createElement('button');
+      more.type = 'button'; more.className = 'more'; more.textContent = `Show ${videos.length - keep} more`;
+      more.addEventListener('click', () => { const open = box.classList.toggle('clip'); more.textContent = open ? `Show ${videos.length - keep} more` : 'Show less'; });
+      box.after(more);
+    }
+  }
   const dedupe = (list, seen) => list.filter(v => !seen.has(v.id) && seen.add(v.id));
   // Clips of whole episodes and music-only uploads aren't what these rows are for.
   const noise = /\b(full episode|episode \d+ (eng|english) (sub|dub)|ost|soundtrack|asmr)\b/i;
@@ -100,12 +121,16 @@
       try {
         const r = await channel(entry.q);
         if (!r.channel) { sec.querySelector('.row').innerHTML = `<p class="note">Couldn't find "${esc(entry.q)}" on YouTube. Try its @handle.</p>`; return; }
-        if (r.channel.name !== entry.name || (r.channel.avatar && r.channel.avatar !== entry.avatar)) { entry.name = r.channel.name; entry.avatar = r.channel.avatar; savePrefs(); }
+        // Remember the exact @handle once found, so the channel can't drift to a similar one.
+        const stable = /^@/.test(r.channel.handle || '') ? r.channel.handle : entry.q;
+        if (r.channel.name !== entry.name || stable !== entry.q || (r.channel.avatar && r.channel.avatar !== entry.avatar)) { entry.name = r.channel.name; entry.avatar = r.channel.avatar; entry.q = stable; savePrefs(); }
         sec.querySelector('h2').textContent = r.channel.name;
-        if (r.channel.avatar) sec.querySelector('h2').insertAdjacentHTML('beforebegin', `<img src="${esc(r.channel.avatar)}" alt="">`);
-        sec.querySelector('.row').innerHTML = r.videos.length ? r.videos.map(card).join('') : '<p class="note">No videos found.</p>';
+        if (r.channel.avatar) sec.querySelector('h2').insertAdjacentHTML('beforebegin', `<img src="${esc(r.channel.avatar.replace(/^\/\//, 'https://'))}" alt="" onerror="this.remove()">`);
+        fill(sec.querySelector('.row'), r.videos, 'No videos found.');
       } catch (error) { sec.querySelector('.row').innerHTML = `<p class="note">${esc(error.message)}</p>`; }
     }
+    // The starter channel is looked up by its exact @handle (an earlier name search could pick a look-alike).
+    if (prefs.channels.some(c => c.q === 'GrandLineReview')) { prefs.channels = prefs.channels.map(c => c.q === 'GrandLineReview' ? { q: '@GrandLineReview', name: 'GrandLineReview' } : c); savePrefs(); }
     prefs.channels.forEach(drawChannel);
     const input = root.querySelector('.add input');
     const add = () => {
@@ -145,7 +170,7 @@
         const vids = results.flatMap(r => r.status === 'fulfilled' ? r.value : [])
           .filter(v => !noise.test(v.name) && words.every(w => v.name.toLowerCase().includes(w)));
         const unique = dedupe(vids, seen).slice(0, 16);
-        box.innerHTML = unique.length ? unique.map(card).join('') : '<p class="note">Nothing found this time.</p>';
+        fill(box, unique);
       });
     }
     // Openings, endings and trailers across your shows.
@@ -153,14 +178,14 @@
     Promise.allSettled(watching.slice(0, 6).map(e => search(`${name(e)} opening`, false))).then(results => {
       const vids = results.flatMap(r => r.status === 'fulfilled' ? r.value.slice(0, 3) : []).filter(v => /op|opening|ending|ed\b|creditless|ノンクレジット/i.test(v.name));
       const unique = dedupe(vids, seen);
-      music.innerHTML = unique.length ? unique.map(card).join('') : '<p class="note">Nothing found this time.</p>';
+      fill(music, unique);
     });
     if (planning.length) {
       const trailers = row('Trailers for your Plan to watch');
       Promise.allSettled(planning.slice(0, 8).map(e => search(`${name(e)} official trailer`, false))).then(results => {
         const vids = results.flatMap(r => r.status === 'fulfilled' ? r.value.slice(0, 1) : []).filter(v => /trailer|pv|teaser/i.test(v.name));
         const unique = dedupe(vids, seen);
-        trailers.innerHTML = unique.length ? unique.map(card).join('') : '<p class="note">Nothing found this time.</p>';
+        fill(trailers, unique);
       });
     }
   }
