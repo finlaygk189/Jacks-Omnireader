@@ -27,17 +27,18 @@ function walk(node: any, visit: (key: string, value: any) => void, depth = 0) {
 }
 const count = (s: string) => Number(String(s || '').replace(/[^\d]/g, '')) || 0;
 
-export type YtItem = { type: 'playlist' | 'video'; id: string; name: string; by: string; count?: number; length?: string };
+export type YtItem = { type: 'playlist' | 'video'; id: string; name: string; by: string; count?: number; length?: string; when?: string; views?: string };
 
-export async function youtubeSearch(q: string, playlistsOnly: boolean): Promise<YtItem[]> {
-  const url = 'https://www.youtube.com/results?' + new URLSearchParams({ search_query: q, ...(playlistsOnly ? { sp: 'EgIQAw==' } : {}) });
+export async function youtubeSearch(q: string, playlistsOnly: boolean, newest = false): Promise<YtItem[]> {
+  // sp: playlists only, or (Jacks-Omnireader) videos sorted by upload date.
+  const url = 'https://www.youtube.com/results?' + new URLSearchParams({ search_query: q, ...(playlistsOnly ? { sp: 'EgIQAw==' } : newest ? { sp: 'CAISAhAB' } : {}) });
   const data = await initialData(url);
   const out: YtItem[] = [];
   const seen = new Set<string>();
   walk(data, (k, v) => {
     if (k === 'videoRenderer' && v?.videoId && !seen.has(v.videoId)) {
       seen.add(v.videoId);
-      out.push({ type: 'video', id: v.videoId, name: text(v.title), by: text(v.ownerText), length: text(v.lengthText) });
+      out.push({ type: 'video', id: v.videoId, name: text(v.title), by: text(v.ownerText), length: text(v.lengthText), when: text(v.publishedTimeText), views: text(v.shortViewCountText) });
     } else if (k === 'playlistRenderer' && v?.playlistId && !seen.has(v.playlistId)) {
       seen.add(v.playlistId);
       out.push({ type: 'playlist', id: v.playlistId, name: text(v.title), by: text(v.shortBylineText), count: count(v.videoCount) });
@@ -95,12 +96,52 @@ export async function youtubeEmbeddable(ids: string[]): Promise<string[]> {
   return ids.filter(id => ok.includes(id));
 }
 
+/** Jacks-Omnireader: a channel's latest uploads, found by handle (@GrandLineReview) or by name. */
+export async function youtubeChannel(query: string): Promise<{ channel: { id: string; name: string; handle: string; avatar: string } | null; videos: YtItem[] }> {
+  let id = '', name = '', handle = '', avatar = '';
+  const direct = /^@[\w.-]{3,40}$/.test(query.trim()) ? query.trim() : '';
+  if (!direct) {
+    const data = await initialData('https://www.youtube.com/results?' + new URLSearchParams({ search_query: query, sp: 'EgIQAg==' }));
+    walk(data, (k, v) => {
+      if (id || k !== 'channelRenderer' || !v?.channelId) return;
+      id = v.channelId; name = text(v.title);
+      handle = String(v.subscriberCountText?.simpleText || '').startsWith('@') ? v.subscriberCountText.simpleText : (v.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl || '').replace(/^\//, '');
+      avatar = v.thumbnail?.thumbnails?.slice(-1)[0]?.url || '';
+    });
+    if (!id) return { channel: null, videos: [] };
+  }
+  const page = await initialData(direct ? `https://www.youtube.com/${direct}/videos` : `https://www.youtube.com/channel/${id}/videos`);
+  walk(page, (k, v) => {
+    if (k === 'channelMetadataRenderer' && v) { id ||= v.externalId; name ||= v.title; avatar ||= v.avatar?.thumbnails?.slice(-1)[0]?.url || ''; handle ||= direct; }
+  });
+  const videos: YtItem[] = [], seen = new Set<string>();
+  walk(page, (k, v) => {
+    if (k === 'videoRenderer' && v?.videoId && !seen.has(v.videoId)) {
+      seen.add(v.videoId);
+      videos.push({ type: 'video', id: v.videoId, name: text(v.title), by: name, length: text(v.lengthText), when: text(v.publishedTimeText), views: text(v.shortViewCountText || v.viewCountText) });
+    } else if (k === 'lockupViewModel' && v?.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' && v?.contentId && !seen.has(v.contentId)) {
+      seen.add(v.contentId);
+      const meta = v.metadata?.lockupMetadataViewModel;
+      const parts: string[] = [];
+      walk(meta?.metadata, (kk, vv) => { if (kk === 'content' && typeof vv === 'string') parts.push(vv); });
+      videos.push({ type: 'video', id: v.contentId, name: text(meta?.title), by: name, views: parts.find(p => /view/i.test(p)) || '', when: parts.find(p => /ago/i.test(p)) || '' });
+    }
+  });
+  return { channel: id ? { id, name, handle, avatar } : null, videos: videos.filter(x => x.name && /^[A-Za-z0-9_-]{11}$/.test(x.id)).slice(0, 18) };
+}
+
 export function youtubeRoutes() {
   return {
     search: async (req: Request, res: Response) => {
       const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
       if (!q) { res.status(400).json({ error: { message: 'Missing search' } }); return; }
-      try { res.json({ items: await youtubeSearch(q, req.query.playlists === '1') }); }
+      try { res.json({ items: await youtubeSearch(q, req.query.playlists === '1', req.query.newest === '1') }); }
+      catch (e) { res.status(502).json({ error: { message: (e as Error).message } }); }
+    },
+    channel: async (req: Request, res: Response) => {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+      if (!q) { res.status(400).json({ error: { message: 'Missing channel' } }); return; }
+      try { res.json(await youtubeChannel(q)); }
       catch (e) { res.status(502).json({ error: { message: (e as Error).message } }); }
     },
     embeddable: async (req: Request, res: Response) => {

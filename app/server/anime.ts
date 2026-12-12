@@ -192,6 +192,20 @@ export function animeRoutes(db: DB) {
     }
     res.json({ items: [...anime, ...manga].sort((a, b) => a.at - b.at) });
   });
+  // Small per-profile settings for add-on pages (e.g. YouTube channels you follow).
+  db.exec('CREATE TABLE IF NOT EXISTS jacks_prefs(user_id TEXT NOT NULL, key TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(user_id,key))');
+  const PREF_KEYS = z.enum(['youtube']);
+  router.get('/prefs/:key', (req, res) => {
+    const key = PREF_KEYS.parse(req.params.key);
+    const row: any = db.prepare('SELECT json FROM jacks_prefs WHERE user_id=? AND key=?').get(uid(req), key);
+    res.json({ value: row ? JSON.parse(String(row.json)) : null });
+  });
+  router.put('/prefs/:key', (req, res) => {
+    const key = PREF_KEYS.parse(req.params.key);
+    const value = z.object({ channels: z.array(z.object({ q: z.string().min(1).max(100), name: z.string().max(120).optional(), avatar: z.string().max(500).optional() })).max(40) }).strict().parse(req.body);
+    db.prepare('INSERT INTO jacks_prefs VALUES(?,?,?) ON CONFLICT(user_id,key) DO UPDATE SET json=excluded.json').run(uid(req), key, JSON.stringify(value));
+    res.json({ value });
+  });
   router.get('/list', (req, res) => {
     res.json({ entries: db.prepare('SELECT * FROM jacks_anime_list WHERE user_id=? ORDER BY updated_at DESC').all(uid(req)).map(row) });
   });
