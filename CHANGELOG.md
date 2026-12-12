@@ -122,3 +122,13 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 - **Auto-download:** keeps the next 1 to 10 chapters of everything you're reading saved on the device, and clears finished ones. Turn it on per device under Offline downloads. It needs HTTPS or the PC itself.
 - **Fix:** offline downloads failed for comic and novel sources ("Only protected OmniReader content can be downloaded"). This affected the app's own Download button too.
 - **Fix:** the patched app file is now named *-jacks02.js, so phones and browsers pick up changes straight away instead of after an hour.
+
+## Home, Manga, sidebar and YouTube
+- **Home** is now everything together: your manga rows plus anime Continue watching and Airing in the next 24 hours. The switch at the top goes between Everything, Manga & novels and Anime.
+- **Manga** tab: the manga-only Home.
+- **Edit sidebar** (under the sidebar items): reorder with ▲▼ and hide items with ●. Saved per device.
+- **YouTube** tab, built from what you watch (YouTube doesn't let other apps read your personal recommendations):
+  - Your channels (GrandLineReview to start with; add any by name or @handle), with their latest uploads.
+  - Theories, lore and reviews for each show you're watching or have just finished.
+  - Openings and endings from shows you're watching, and trailers for your Plan to watch.
+  - Videos play in YouTube's own player with your sign-in, so Premium and your history apply.

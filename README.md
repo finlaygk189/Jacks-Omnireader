@@ -22,6 +22,8 @@ This copy has its own fixes and features and **does not receive upstream updates
 | AniList | One connection shared by every device. Series link to AniList automatically, and reading updates your chapter count (never lowering it). Home shows a Continue from AniList row for manga you're reading on AniList but haven't opened here. |
 | My library | Follows your AniList manga list: series you add on AniList appear here, and statuses sync both ways. |
 | Goals and backups | Reading goals on the Stats tab. Daily backups of your library database, optionally copied to a second folder such as OneDrive. |
+| YouTube tab | Latest uploads from channels you follow, plus theories, lore, reviews, openings and trailers for the shows on your AniList. |
+| Home and sidebar | Home shows manga and anime together, with separate Manga and Anime tabs. Reorder or hide sidebar items with Edit sidebar. |
 | Ultrawide screens | From 2300px wide, pages use the full width and cover grids fit as many normal-sized cards as the row allows. |
 | Updates | Upstream application update checks and installs are disabled, and the Settings panel for them is removed. Comic-source and LNReader plugin updates still run. |
 
