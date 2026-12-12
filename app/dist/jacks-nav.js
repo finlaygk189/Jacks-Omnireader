@@ -14,17 +14,22 @@
     games: '<line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/>',
     stats: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
   };
+  // Sidebar: Home, Discover, Anime, YouTube, My library, Updates, Stats, Games.
   const TABS = [
-    { id: 'manga', label: 'Manga', path: '/#manga', after: '/' },
-    { id: 'updates', label: 'Updates', path: '/#/updates', after: '/#manga' },
-    { id: 'anime', label: 'Anime', path: '/#/anime', after: '/#manga' },
+    { id: 'anime', label: 'Anime', path: '/#/anime', after: '/discover' },
     { id: 'youtube', label: 'YouTube', path: '/#/youtube', after: '/#/anime' },
-    { id: 'collection', label: 'My library', path: '/#/collection', after: '/discover' },
-    { id: 'shows', label: 'My shows', path: '/#/shows', after: '/library' },
-    { id: 'games', label: 'Games', path: '/#/games', after: '/#/shows' },
-    { id: 'stats', label: 'Stats', path: '/#/stats', after: '/#/games' },
-    { id: 'calendar', label: 'Calendar', path: '/#/calendar', after: '/#/anime' },
+    { id: 'collection', label: 'My library', path: '/#/collection', after: '/#/youtube' },
+    { id: 'updates', label: 'Updates', path: '/#/updates', after: '/#/collection' },
+    { id: 'stats', label: 'Stats', path: '/#/stats', after: '/#/updates' },
+    { id: 'games', label: 'Games', path: '/#/games', after: '/#/stats' },
   ];
+  // Pages reached through a switch at the top of their group instead of their own sidebar item.
+  const GROUPS = [
+    { tab: 'collection', items: [['Everything', '/#/collection'], ['Books', '/library'], ['Shows', '/#/shows']] },
+    { tab: 'updates', items: [['New chapters', '/#/updates'], ['This week', '/#/calendar']] },
+  ];
+  // Rarely used items, folded under "More" at the bottom of the sidebar.
+  const MORE = ['/sources', 'Import a book', '/downloads'];
   const css = document.createElement('style');
   css.textContent = `
     body.om-view-on .main-content{display:none!important}
@@ -37,6 +42,11 @@
     .om-switch a{padding:7px 16px;border-radius:999px;color:var(--muted);font-size:13px;font-weight:600;text-decoration:none}
     .om-switch a.on{background:var(--accent-soft);color:var(--accent)}
     .mobile-nav .nav-item[data-om-tab]{display:none}
+    .sidebar .main-nav .nav-item[href="/library"]:not(.om-show){display:none}
+    #om-view > .om-group,.main-content > .om-group{display:flex;width:max-content;max-width:100%}
+    .sidebar .main-nav .nav-item.om-more:not(.om-open){display:none}
+    .om-more-toggle .om-chev{margin-left:auto;transition:transform .15s}
+    .om-more-toggle.om-open .om-chev{transform:rotate(180deg)}
     .sidebar .main-nav{display:flex;flex-direction:column}
     .sidebar .main-nav .nav-item.om-hidden-item{display:none}
     .sidebar .main-nav .nav-item.om-dim{opacity:.45}
@@ -65,7 +75,7 @@
   const own = path => views.some(v => path === v.prefix || path.startsWith(v.prefix + '/') || path.startsWith(v.prefix + '?'));
 
   function go(path) {
-    if (path !== '/#manga') {
+    if (path !== '/#manga' && path !== '/library') {
       path = path.replace(/^\/#/, '');
       if (own(path)) path = '/#' + path;
     }
@@ -109,6 +119,22 @@
       if (after && after.tagName === 'P' && after.classList.contains('sub')) inner.append(after);
     }
   }
+  // Where we are, as a group item key: "/#/shows", "/library", ...
+  const here = () => { const v = active(); return v ? '/#' + v.prefix : location.pathname.startsWith('/library') ? '/library' : null; };
+  const groupOf = key => key && GROUPS.find(g => g.items.some(i => i[1] === key));
+  // The switch at the top of grouped pages (My library: Everything / Books / Shows; Updates: New chapters / This week).
+  function groupSwitch() {
+    const key = here(), group = groupOf(key);
+    const box = active() ? document.getElementById('om-view') : document.querySelector('.main-content');
+    for (const el of document.querySelectorAll('.om-group')) if (!group || el.parentElement !== box || el.dataset.key !== key) el.remove();
+    if (!group || !box || box.firstElementChild?.classList.contains('om-group')) return;
+    box.querySelector(':scope > .om-group')?.remove();
+    const sw = document.createElement('div');
+    sw.className = 'om-switch om-group'; sw.dataset.key = key;
+    sw.innerHTML = group.items.map(([label, href]) => `<a href="${href}" class="${href === key ? 'on' : ''}">${label}</a>`).join('');
+    sw.addEventListener('click', e => { const a = e.target.closest('a'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go(a.getAttribute('href')); });
+    box.prepend(sw);
+  }
   let mounted = null;
   const badges = {};
   function sync() {
@@ -123,14 +149,15 @@
     document.body.classList.toggle('om-view-on', !!view && !!host);
     if (host && main && view) matchLayout(host, main);
     const mangaView = !view && location.pathname === '/' && location.hash === '#manga';
+    const tab = groupOf(here())?.tab || view?.id;
     for (const a of document.querySelectorAll('[data-om-tab]')) {
-      const on = (!!view && a.dataset.omTab === view.id) || (mangaView && a.dataset.omTab === 'manga');
+      const on = a.dataset.omTab === tab;
       a.classList.toggle('active', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     }
     // Back on plain Home: React doesn't re-mark it active (its route didn't change), so do it here.
-    if (!view && !mangaView && location.pathname === '/') for (const a of document.querySelectorAll('.nav-item[href="/"]:not([data-om-tab])')) { a.classList.add('active'); a.setAttribute('aria-current', 'page'); }
-    if (view || mangaView) for (const a of document.querySelectorAll('.main-nav .nav-item:not([data-om-tab]), .mobile-nav .nav-item:not([data-om-tab])'))
+    if (!view && location.pathname === '/') for (const a of document.querySelectorAll('.nav-item[href="/"]:not([data-om-tab])')) { a.classList.add('active'); a.setAttribute('aria-current', 'page'); }
+    if (view || tab) for (const a of document.querySelectorAll('.sidebar .main-nav .nav-item:not([data-om-tab])' + (view ? ', .mobile-nav .nav-item:not([data-om-tab])' : '')))
       if (a.classList.contains('active')) { a.classList.remove('active'); a.removeAttribute('aria-current'); }
     if (!host) return;
     const { path, search } = route();
@@ -181,20 +208,25 @@
     history[method] = function (...args) { const result = original.apply(this, args); refresh(); return result; };
   }
   // Address-only changes (e.g. Home <-> Manga) don't touch the page, so re-run everything.
-  const refresh = () => queueMicrotask(() => { sync(); homeSwitch(); runPageHooks(); applySidebar(); });
+  const refresh = () => queueMicrotask(() => { sync(); homeSwitch(); groupSwitch(); runPageHooks(); applySidebar(); });
   window.addEventListener('popstate', refresh);
   window.addEventListener('hashchange', refresh);
   let pending = 0;
   new MutationObserver(() => {
     if (pending) return;
-    pending = requestAnimationFrame(() => { pending = 0; sync(); homeSwitch(); runPageHooks(); applySidebar(); });
+    pending = requestAnimationFrame(() => { pending = 0; sync(); homeSwitch(); groupSwitch(); runPageHooks(); applySidebar(); });
   }).observe(document.body, { childList: true, subtree: true });
 
   // ---------- Reorder / hide sidebar items (saved on this device) ----------
   const SIDEBAR = 'omnireader:sidebar';
   const sidebarPrefs = () => { try { return { order: [], hidden: [], ...JSON.parse(localStorage.getItem(SIDEBAR) || '{}') }; } catch { return { order: [], hidden: [] }; } };
   let editing = false;
-  const navKey = a => a.getAttribute('href') || a.textContent.trim();
+  const navKey = a => a.getAttribute('href') || a.title || a.textContent.trim();
+  // Items the editor can move: everything except the hidden "My books" link and the More button.
+  const movable = nav => [...nav.querySelectorAll(':scope > .nav-item:not(.om-more-toggle)')].filter(a => navKey(a) !== '/library');
+  const MORE_OPEN = 'omnireader:sidebar-more';
+  // The sidebar changed shape (Manga, My shows and Calendar folded into other pages): start from the new order once.
+  try { if (localStorage.getItem('omnireader:sidebar-layout') !== '2') { const p = JSON.parse(localStorage.getItem('omnireader:sidebar') || '{}'); delete p.order; localStorage.setItem('omnireader:sidebar', JSON.stringify(p)); localStorage.setItem('omnireader:sidebar-layout', '2'); } } catch { /* */ }
   function applySidebar() {
     const nav = document.querySelector('.sidebar .main-nav');
     if (!nav) return;
@@ -202,11 +234,29 @@
     const own = nav.querySelector('.nav-item[href="/library"] span');
     if (own && own.textContent !== 'My books') own.textContent = 'My books';
     const p = sidebarPrefs();
-    const items = [...nav.querySelectorAll(':scope > .nav-item')];
+    const items = movable(nav);
     const keys = items.map(navKey);
     const order = [...p.order.filter(k => keys.includes(k)), ...keys.filter(k => !p.order.includes(k))];
+    // "More": Sources, Import a book and Offline downloads sit folded at the bottom.
+    let more = nav.querySelector(':scope > .om-more-toggle');
+    if (!more) {
+      more = document.createElement('button');
+      more.type = 'button'; more.className = 'nav-item om-more-toggle'; more.title = 'More';
+      more.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg><span>More</span><svg class="om-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+      more.addEventListener('click', () => { try { localStorage.setItem(MORE_OPEN, localStorage.getItem(MORE_OPEN) === '1' ? '0' : '1'); } catch { /* */ } applySidebar(); });
+      nav.append(more);
+    }
+    const onMore = ['/sources', '/downloads'].some(x => location.pathname.startsWith(x));
+    let open = editing || onMore;
+    try { open = open || localStorage.getItem(MORE_OPEN) === '1'; } catch { /* */ }
+    more.classList.toggle('om-open', open);
+    more.style.order = '999';
+    more.style.display = editing ? 'none' : '';
     for (const a of items) {
-      const i = order.indexOf(navKey(a));
+      const inMore = MORE.includes(navKey(a));
+      a.classList.toggle('om-more', inMore);
+      a.classList.toggle('om-open', open);
+      const i = order.indexOf(navKey(a)) + (inMore ? 1000 : 0);
       if (a.style.order !== String(i)) a.style.order = String(i);
       const hide = p.hidden.includes(navKey(a));
       a.classList.toggle('om-hidden-item', hide && !editing);
@@ -234,7 +284,7 @@
     e.preventDefault(); e.stopPropagation();
     const a = b.closest('.nav-item'), nav = a.parentElement;
     const p = sidebarPrefs();
-    const dom = [...nav.querySelectorAll(':scope > .nav-item')].map(navKey);
+    const dom = movable(nav).map(navKey);
     const keys = [...p.order.filter(k => dom.includes(k)), ...dom.filter(k => !p.order.includes(k))];
     const key = navKey(a);
     if (b.dataset.h !== undefined) p.hidden = p.hidden.includes(key) ? p.hidden.filter(k => k !== key) : [...p.hidden, key];

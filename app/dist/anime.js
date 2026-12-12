@@ -177,7 +177,7 @@
     root.insertAdjacentHTML('beforeend', `<div class="om-switch"><a href="/" data-go>Everything</a><a href="/#manga" data-go>Manga &amp; novels</a><a class="on" href="/#/anime" data-go>Anime</a></div><span class="eyebrow">WATCH</span><h1>Anime</h1>
       <div class="bar"><div class="om-q"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
         <input type="search" placeholder="Search anime…" value="${esc(q)}" aria-label="Search anime"></div>
-        <div class="pills"><a href="/#/anime" data-go class="${!path && !q ? 'on' : ''}">Discover</a><a href="/#/anime/list" data-go class="${path === 'list' ? 'on' : ''}">My list</a></div></div>
+        <div class="pills"><a href="/#/anime" data-go class="${!path && !q ? 'on' : ''}">Discover</a><a href="/#/shows" data-go>My shows</a></div></div>
       <details class="svc"><summary>My streaming services: ${esc(prefs.services.join(', ') || 'none')}</summary>
         <div class="services">${SERVICES.map(s => `<label><input type="checkbox" value="${esc(s)}" ${prefs.services.includes(s) ? 'checked' : ''}>${esc(s)}</label>`).join('')}</div>
         <p class="note">Shows on these come first under "Where to watch".</p></details>`);
@@ -188,7 +188,7 @@
       timer = setTimeout(() => {
         const v = input.value.trim();
         history.replaceState({ ...(history.state || {}), omQuiet: true }, '', v ? `/#/anime?q=${encodeURIComponent(v)}` : path ? location.hash.slice(1).replace(/^/, '/#') : '/#/anime');
-        for (const a of root.querySelectorAll('.bar .pills a')) a.classList.toggle('on', !v && a.getAttribute('href') === (path === 'list' ? '/#/anime/list' : '/#/anime'));
+        for (const a of root.querySelectorAll('.bar .pills a')) a.classList.toggle('on', !v && a.getAttribute('href') === '/#/anime');
         onSearch(v);
       }, 450);
     });
@@ -211,7 +211,7 @@
     }
     const showContinue = async () => {
       const watching = [...(await getList()).values()].filter(e => e.status === 'CURRENT' || e.status === 'REPEATING');
-      continueBox.innerHTML = watching.length ? `<div class="head"><h2>Continue watching</h2><a class="more" href="/#/anime/list" data-go>My list</a></div><div class="grid">${watching.slice(0, 12).map(entryCard).join('')}</div>` : '';
+      continueBox.innerHTML = watching.length ? `<div class="head"><h2>Continue watching</h2><a class="more" href="/#/shows" data-go>My shows</a></div><div class="grid">${watching.slice(0, 12).map(entryCard).join('')}</div>` : '';
     };
     showContinue().catch(() => {});
     importAniList().then(changed => { if (changed) showContinue(); }).catch(() => {});
@@ -467,6 +467,7 @@
     host.append(root);
     wire(root);
     prefs = load();
+    if (path === 'list') return setTimeout(() => history.replaceState(history.state, '', '/#/shows'));
     const id = /^\d+$/.test(path) ? Number(path) : null;
     if (id) return detail(root, id);
     let body = document.createElement('div');

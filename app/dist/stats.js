@@ -66,6 +66,7 @@
     .om-st .top img,.om-st .top .ph{display:block;width:46px;height:66px;border-radius:6px;object-fit:cover;background:var(--surface-raised);flex:none}
     .om-st .top b{display:block;font-size:14px;margin-bottom:4px}
     .om-st .top small{color:var(--muted);font-size:12px}
+    .om-st .top.games img{width:107px;height:50px}
     .om-st .rank{color:var(--subtle);font-weight:700;width:18px;text-align:center;flex:none}
     .om-st .seg{display:inline-flex;gap:2px;margin-left:auto;padding:3px;border:1px solid var(--border);border-radius:99px}
     .om-st .seg button{border:0;background:none;color:var(--muted);font:inherit;font-size:12px;padding:4px 10px;border-radius:99px;cursor:pointer}
@@ -146,6 +147,7 @@
       </div>
       <section><h2>Top series</h2><div class="top" data-top></div></section>
       <section data-anime-top hidden><h2>Top anime</h2><div class="top" data-atop></div></section>
+      <section data-games hidden></section>
       <section data-anilist hidden></section>
       <section data-backups><h2>Backups</h2><div class="card" data-bk>Loading…</div></section>`;
 
@@ -197,6 +199,25 @@
       root.querySelector('[data-atop]').innerHTML = stats.anime.top.map((t, i) => `<a href="/#/anime/${t.mediaId}" data-link><span class="rank">${i + 1}</span>${cover(t.coverUrl)}
         <span><b>${esc(t.title)}</b><small>${t.progress}${t.episodes ? '/' + t.episodes : ''} episodes · about ${time(t.minutes * 60)}</small></span></a>`).join('');
     }
+    // Gaming: Steam totals and most-played, when Steam is connected (details live on Games).
+    (async () => {
+      const box = root.querySelector('[data-games]');
+      try {
+        if (!(await window.omViews.api('/api/games/status')).configured) return;
+        const { games = [] } = await window.omViews.api('/api/games/summary');
+        const total = games.reduce((a, g) => a + g.minutes, 0), recent = games.reduce((a, g) => a + g.recentMinutes, 0);
+        const played = games.filter(g => g.minutes > 0);
+        const top = [...played].sort((a, b) => b.minutes - a.minutes).slice(0, 6);
+        box.hidden = false;
+        box.innerHTML = `<h2>Gaming · <a href="/#/games" data-link style="color:var(--accent);font-size:14px">All games →</a></h2>
+          <div class="tiles">
+            <div class="tile"><span>Last 2 weeks</span><b>${time(recent * 60)}</b><small>on Steam</small></div>
+            <div class="tile"><span>All time playing</span><b>${num(Math.round(total / 60))} h</b><small>${num(played.length)} of ${num(games.length)} games played</small></div>
+          </div>
+          <div class="top games">${top.map((g, i) => `<a href="/#/games" data-link><span class="rank">${i + 1}</span><img src="https://cdn.akamai.steamstatic.com/steam/apps/${g.appid}/header.jpg" alt="" loading="lazy" data-app-img="${g.appid}">
+            <span><b>${esc(g.name)}</b><small>${num(Math.round(g.minutes / 60))} hours</small></span></a>`).join('')}</div>`;
+      } catch { /* Steam not reachable: leave the section out */ }
+    })();
     root.addEventListener('click', e => {
       const a = e.target.closest('a[data-link]');
       if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
