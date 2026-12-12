@@ -108,3 +108,17 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 - Series that couldn't be matched are listed under "Not in your library yet" on the My library page. Open one to pick a source, or press ✕ to never add it. A series you remove from your library isn't added back.
 - The sync runs a few minutes after start and every 6 hours. There's also a "Sync now" button on the My library page.
 - Manga, manhwa or novel is taken from AniList when the source doesn't say.
+
+## Design and features round
+- **Home:** a large Continue reading banner, using AniList banner art when the series is linked.
+- **Title pages:** AniList banner, your AniList status, and "Continue at chapter N" when AniList is ahead of OmniReader.
+- **New chapters:** "N new" badges on covers, and a "New chapters first" button in My library.
+- **End of chapter:** an 8-second auto-next countdown (Cancel, or turn it off), or, on the latest chapter, when the next one is expected.
+- **Accent colour:** a picker under the themes in Settings, saved per device.
+- **Phone:** Updates in the bottom bar, and bigger reader and music controls on touch screens. Sources is hidden from the phone bar; it's still reachable from Discover.
+- **Calendar tab:** AniList airing times for anime, and estimated release days for manga from each series' usual gap between chapters.
+- **Discover:** "Because you read X" shelves from AniList recommendations.
+- **Search:** the best AniList matches, with a "+ Plan to read" button that also adds the series to My library.
+- **Auto-download:** keeps the next 1 to 10 chapters of everything you're reading saved on the device, and clears finished ones. Turn it on per device under Offline downloads. It needs HTTPS or the PC itself.
+- **Fix:** offline downloads failed for comic and novel sources ("Only protected OmniReader content can be downloaded"). This affected the app's own Download button too.
+- **Fix:** the patched app file is now named *-jacks02.js, so phones and browsers pick up changes straight away instead of after an hour.

@@ -48,7 +48,7 @@ Connect once, on the PC. The connection is shared by your phone and laptop throu
 ## Notes
 
 - `app/dist` holds the built web app. The upstream React source isn't published, so front-end changes are edits to the built bundle (`app/dist/assets/index-*.js` and `.css`) plus standalone add-on scripts in `app/dist` (`autoscroll.js`, `panels.js`, `music.js`, `jacks-nav.js`, `anime.js`, `stats.js` and others). Add-on pages live at `/#/anime` and `/#/stats`.
-- After changing files in `app/dist`, reload the page with **Ctrl + F5**. After changing anything in `app/server`, restart OmniReader.
+- After changing files in `app/dist`, reload the page with **Ctrl + F5**. When you edit the main bundle, rename it (and the two chunks that import it) to the next `-jacksNN.js` suffix, and update `index.html` and `sw.js`, so browsers don't keep the old copy for an hour. After changing anything in `app/server`, restart OmniReader.
 
 ## Credits and licence
 
