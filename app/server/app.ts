@@ -15,6 +15,7 @@ import { statsRoutes } from './stats';
 import { updatesRoutes } from './updates';
 import { backupRoutes } from './backups';
 import { librarySync } from './library-sync';
+import { steamRoutes } from './steam';
 import { createRatingsService, preferLiveRating } from './ratings';
 import { groupTitles } from '../shared/title-groups';
 import { createCatalogueService, catalogueNames, shelfNames } from './catalogues';
@@ -266,7 +267,7 @@ export function createApp(options: AppOptions = {}) {
           // Jacks-Omnireader: YouTube's embedded player API for the reader soundtrack.
           scriptSrc: ["'self'", "'wasm-unsafe-eval'", 'https://www.youtube.com', 'https://s.ytimg.com', ...(!production ? ["'unsafe-inline'"] : [])],
           styleSrc: ["'self'", "'unsafe-inline'"],
-          imgSrc: ["'self'", 'data:', 'blob:', 'https://i.ytimg.com', 'https://yt3.ggpht.com', 'https://yt3.googleusercontent.com', 'https://i.scdn.co', 'https://s4.anilist.co', 'https://img.anili.st', 'https://img1.ak.crunchyroll.com', 'https://imgsrv.crunchyroll.com', 'https://static.crunchyroll.com'],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https://i.ytimg.com', 'https://yt3.ggpht.com', 'https://yt3.googleusercontent.com', 'https://avatars.steamstatic.com', 'https://avatars.akamai.steamstatic.com', 'https://cdn.akamai.steamstatic.com', 'https://shared.akamai.steamstatic.com', 'https://cdn.cloudflare.steamstatic.com', 'https://shared.cloudflare.steamstatic.com', 'https://steamcdn-a.akamaihd.net', 'https://i.scdn.co', 'https://s4.anilist.co', 'https://img.anili.st', 'https://img1.ak.crunchyroll.com', 'https://imgsrv.crunchyroll.com', 'https://static.crunchyroll.com'],
           fontSrc: ["'self'"],
           // Jacks-Omnireader: the reader's music controls talk to Spotify directly.
           connectSrc: ["'self'", 'https://api.spotify.com', 'https://accounts.spotify.com', ...(!production ? ['ws:', 'wss:'] : [])],
@@ -399,6 +400,7 @@ export function createApp(options: AppOptions = {}) {
     add: (uid, title, status) => addLibrary(db, uid, title, status as any),
   });
   app.use('/api/anilist-library', alLibrary.router);
+  app.use('/api/games', steamRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req))));
   app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); alLibrary.close(); };
   app.get('/api/app-update', async (req, res) => {
     res.json({ ...await appUpdater.status(queryString(req, 'refresh') === '1'), canInstall: canManageSources(req.user!.id, req) && !!process.env.OMNIREADER_LAUNCH_TOKEN });
