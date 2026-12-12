@@ -138,3 +138,9 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 - **My books:** OmniReader's own library, which keeps its collections, favourites and sources.
 - **My shows:** anime only, with the same statuses.
 - **Games:** Steam profile, Steam level, recently played, and all your games by last played, hours or name. Each game has its achievements with unlock dates and how rare each one is. It uses Steam's official Web API with your own free key, which stays on the PC. Your profile's Game details must be public. PlayStation has no public API, so it isn't connected.
+
+## Discord and consistency
+- **Discord status:** your profile shows what you're reading or watching (title, chapter or episode, AniList cover, a View on AniList button), through the Discord app on the PC. Titles can be hidden. Set it up in Settings → Discord.
+- **Discord alerts:** new chapters and new episodes are posted to a channel through a webhook.
+- **My library and My shows** use the same layout as My books: heading, summary cards, AniList sync bar, status tabs with counts, toolbar and cover grid.
+- **Every add-on page** now uses the app's own margins and page heading, so all pages line up.
