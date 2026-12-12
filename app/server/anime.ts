@@ -114,6 +114,22 @@ export function animeRoutes(db: DB) {
     const entry = row(db.prepare('SELECT * FROM jacks_anime_list WHERE user_id=? AND media_id=?').get(uid(req), id));
     res.json({ media: data.Media, entry: entry || null });
   });
+  // Jacks-Omnireader: open a show in Stremio. AniList IDs are translated to IMDb/Kitsu IDs
+  // with the free ARM mapping service (arm.haglund.dev); Stremio opens the show's page.
+  const stremioCache = new Map<number, any>();
+  router.get('/media/:id/stremio', async (req, res) => {
+    const id = z.coerce.number().int().positive().max(2147483647).parse(req.params.id);
+    if (!stremioCache.has(id)) {
+      const response = await fetch(`https://arm.haglund.dev/api/v2/ids?source=anilist&id=${id}`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      const ids: any = response?.ok ? await response.json().catch(() => ({})) : null;
+      if (!ids) throw new AnimeError('Could not look up this show for Stremio right now.');
+      stremioCache.set(id, ids);
+    }
+    const ids = stremioCache.get(id) || {};
+    const imdb = typeof ids.imdb === 'string' && /^tt\d+$/.test(ids.imdb) ? ids.imdb : null;
+    const kitsu = Number.isInteger(ids.kitsu) ? ids.kitsu : null;
+    res.json({ imdb, kitsu });
+  });
   router.get('/media/:id/youtube', async (req, res) => {
     const names = z.array(z.string().trim().min(1).max(200)).min(1).max(3).parse([req.query.title, req.query.alt].flat().filter(Boolean));
     const found = new Map<string, { id: string; type: string; name: string; by: string; episode?: number; count?: number }>();
@@ -152,13 +168,26 @@ export function animeRoutes(db: DB) {
     }
     db.exec(`CREATE TABLE IF NOT EXISTS jacks_title_cadence(user_id TEXT NOT NULL, title_id TEXT NOT NULL, last_published TEXT, gap_days REAL, last_number REAL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,title_id))`);
     const manga: any[] = [];
-    for (const r of db.prepare(`SELECT c.*,l.title_json FROM jacks_title_cadence c JOIN library l ON l.user_id=c.user_id AND l.title_id=c.title_id
-      WHERE c.user_id=? AND l.status IN ('reading','planned') AND c.gap_days IS NOT NULL AND c.gap_days<=35`).all(uid(req)) as any[]) {
+    const rows = db.prepare(`SELECT c.*,l.title_json,a.media_id FROM jacks_title_cadence c JOIN library l ON l.user_id=c.user_id AND l.title_id=c.title_id
+      LEFT JOIN anilist_links a ON a.user_id=c.user_id AND a.title_id=c.title_id
+      WHERE c.user_id=? AND l.status IN ('reading','planned') AND c.gap_days IS NOT NULL AND c.gap_days<=35`).all(uid(req)) as any[];
+    // Only series AniList says are still releasing (finished or hiatus ones get re-uploads that look like releases).
+    const linked = rows.map(r => Number(r.media_id)).filter(Boolean);
+    const releasing = new Set<number>();
+    for (let i = 0; i < linked.length; i += 50) {
+      const data = await anilist('query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:MANGA){id status}}}', { ids: linked.slice(i, i + 50) }, 6 * 3600_000).catch(() => null);
+      for (const m of data?.Page?.media || []) if (m.status === 'RELEASING') releasing.add(m.id);
+    }
+    for (const r of rows) {
+      if (r.media_id ? !releasing.has(Number(r.media_id)) : false) continue;
+      // Skip series with no chapter for a long while (several missed releases).
+      if (!r.last_published || Date.now() - Date.parse(r.last_published) > Math.max(45, r.gap_days * 4) * 86400_000) continue;
       let t: any = {}; try { t = JSON.parse(r.title_json); } catch { /* skip */ }
-      let next = Date.parse(r.last_published) + r.gap_days * 86400_000, number = r.last_number != null ? Number(r.last_number) + 1 : null;
-      // Roll forward if the expected day has passed without a new chapter (it may just be late).
-      while (next < from * 1000 - 2 * 86400_000) { next += r.gap_days * 86400_000; if (number != null) number++; }
-      for (; next < to * 1000; next += r.gap_days * 86400_000, number = number != null ? number + 1 : null)
+      const gap = r.gap_days * 86400_000;
+      let next = Date.parse(r.last_published) + gap, number = r.last_number != null ? Math.floor(Number(r.last_number)) + 1 : null;
+      // If the expected day has passed, the chapter is late rather than skipped: same number, next slot.
+      while (next < from * 1000 - 2 * 86400_000) next += gap;
+      for (; next < to * 1000; next += gap, number = number != null ? number + 1 : null)
         if (next >= from * 1000) manga.push({ kind: 'manga', at: next, estimated: true, chapter: number, gapDays: r.gap_days, titleId: r.title_id, title: t.title || 'Unknown', coverUrl: t.coverUrl });
     }
     res.json({ items: [...anime, ...manga].sort((a, b) => a.at - b.at) });

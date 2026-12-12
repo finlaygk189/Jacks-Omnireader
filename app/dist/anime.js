@@ -335,7 +335,7 @@
             ${esc(l.site)}${l.language ? ` <span class="note">(${esc(l.language)})</span>` : ''}${mine(l) ? '<span class="have">YOU HAVE THIS</span>' : ''}</a>`).join('')}</div>
             <p class="note" style="margin:10px 0 0">Official services. What's available can differ in the UK.</p>` : '<p class="note">AniList doesn\'t list an official stream for this one yet.</p>'}
           ${m.trailer?.site === 'youtube' ? `<button class="btn" data-trailer style="margin-top:12px;width:100%;justify-content:center">▶ Watch trailer</button>` : ''}
-          <a class="btn" href="${esc(m.siteUrl)}" target="_blank" rel="noopener" style="margin-top:8px;width:100%;justify-content:center">Open on AniList ↗</a></div>
+          <a class="btn" href="${esc(m.siteUrl)}" target="_blank" rel="noopener" style="margin-top:8px;width:100%;justify-content:center">Open on AniList ↗</a><div data-stremio style="margin-top:8px"></div></div>
       </aside></div>`;
 
     // Progress panel
@@ -429,6 +429,18 @@
       });
     }
     root.querySelector('[data-trailer]')?.addEventListener('click', () => play({ type: 'video', id: m.trailer.id, trailer: true, label: 'Trailer' }));
+
+    // Stremio: open this show in the Stremio app (or Stremio Web on a phone).
+    const stremioBox = root.querySelector('[data-stremio]');
+    api(`/api/anime/media/${m.id}/stremio`).then(({ imdb, kitsu }) => {
+      if (!stremioBox.isConnected || (!imdb && !kitsu)) return;
+      const type = m.format === 'MOVIE' ? 'movie' : 'series';
+      const id = imdb || `kitsu:${kitsu}`;
+      const app = `stremio:///detail/${type}/${encodeURIComponent(id)}`, web = `https://web.stremio.com/#/detail/${type}/${encodeURIComponent(id)}`;
+      stremioBox.innerHTML = `<a class="btn" href="${esc(app)}" style="width:100%;justify-content:center;background:#7b5bf5;border-color:#7b5bf5;color:#fff">▶ Open in Stremio</a>
+        <a class="note" href="${esc(web)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:6px;color:var(--muted)">or Stremio Web ↗</a>
+        ${imdb && m.format !== 'MOVIE' && related.some(e => e.relationType === 'PREQUEL') ? '<p class="note" style="margin:6px 0 0">Stremio lists every season together; pick this season there.</p>' : ''}`;
+    }).catch(() => {});
 
     // Free episodes from official channels
     const free = root.querySelector('[data-free]');
