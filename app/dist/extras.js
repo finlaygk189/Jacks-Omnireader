@@ -95,6 +95,44 @@
     (dash.querySelector('.om-switch') || dash.querySelector('.home-search-container'))?.after(hero);
   });
 
+  // ---------- Home = everything: anime rows next to manga (hidden on the Manga tab) ----------
+  let animeHome = null, animeHomeAt = 0, buildingAnime = false;
+  V().onHome(async dash => {
+    const mangaOnly = new URLSearchParams(location.search).get('view') === 'manga';
+    const existing = dash.querySelector('.om-anime-home');
+    if (mangaOnly) { existing?.remove(); return; }
+    if (existing || buildingAnime) return;
+    buildingAnime = true;
+    try {
+      if (!animeHome || Date.now() - animeHomeAt > 120_000) {
+        animeHomeAt = Date.now();
+        const now = Math.floor(Date.now() / 1000);
+        const [list, cal] = await Promise.all([
+          api('/api/anime/list').catch(() => ({ entries: [] })),
+          api(`/api/anime/calendar?from=${now - 3600}&to=${now + 86400}`).catch(() => ({ items: [] })),
+        ]);
+        animeHome = { watching: list.entries.filter(e => ['CURRENT', 'REPEATING'].includes(e.status)).sort((a, b) => b.updatedAt - a.updatedAt),
+          airing: cal.items.filter(i => i.kind === 'anime') };
+      }
+      if (!dash.isConnected || dash.querySelector('.om-anime-home') || new URLSearchParams(location.search).get('view') === 'manga') return;
+      const { watching, airing } = animeHome;
+      if (!watching.length && !airing.length) return;
+      const card = (href, cover, label, title, line, pct, meta) => `<a class="continue-card" href="${esc(href)}" data-om-go><div class="cover cover-manga">${cover ? `<img alt="" loading="lazy" src="${esc(cover)}">` : ''}</div>
+        <div class="continue-copy"><span class="muted-label">${esc(label)}</span><h3>${esc(title)}</h3><p>${esc(line)}</p>${pct != null ? `<div class="mini-progress"><span style="width:${pct}%"></span></div>` : ''}<div class="continue-meta"><span>${esc(meta)}</span></div></div></a>`;
+      const box = document.createElement('div');
+      box.className = 'om-anime-home';
+      box.innerHTML = (watching.length ? `<section style="margin-bottom:28px"><div class="section-heading"><div><span class="eyebrow">ANIME</span><h2>Continue watching</h2></div><a class="text-link" href="/#/anime/list" data-om-go>My anime</a></div>
+          <div class="continue-grid">${watching.slice(0, 4).map(e => card(`/#/anime/${e.mediaId}`, e.coverUrl, 'anime', e.title, `Next: episode ${e.progress + 1}`,
+            e.episodes ? Math.round(e.progress / e.episodes * 100) : null, `${e.progress}${e.episodes ? ' of ' + e.episodes : ''} watched`)).join('')}</div></section>` : '')
+        + (airing.length ? `<section style="margin-bottom:28px"><div class="section-heading"><div><span class="eyebrow">ANIME</span><h2>Airing in the next 24 hours</h2></div><a class="text-link" href="/#/calendar" data-om-go>Calendar</a></div>
+          <div class="continue-grid">${airing.slice(0, 4).map(i => card(`/#/anime/${i.mediaId}`, i.coverUrl, i.watching ? 'watching' : 'on your list', i.title, `Episode ${i.episode}${i.total ? ' of ' + i.total : ''}`,
+            null, new Date(i.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }))).join('')}</div></section>` : '');
+      box.addEventListener('click', e => { const a = e.target.closest('[data-om-go]'); if (!a || e.ctrlKey || e.metaKey) return; e.preventDefault(); go(a.getAttribute('href')); });
+      const after = [...dash.children].find(el => el.querySelector?.('.continue-grid') && !el.classList.contains('om-home-extra')) || dash.querySelector('.om-hero') || dash.querySelector('.home-search-container');
+      after?.after(box);
+    } finally { buildingAnime = false; }
+  });
+
   // ---------- Title page: AniList banner, progress, continue button ----------
   V().onPage(l => l.pathname.startsWith('/title/'), async main => {
     const hero = main?.querySelector('.title-hero');

@@ -7,11 +7,15 @@
     anime: '<path d="M7 21h10"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="m10 8 5 2-5 2z"/>',
     updates: '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
     calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+    manga: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
+    youtube: '<path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17"/><path d="m10 15 5-3-5-3z"/>',
     stats: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
   };
   const TABS = [
-    { id: 'updates', label: 'Updates', path: '/#/updates', after: '/' },
-    { id: 'anime', label: 'Anime', path: '/#/anime', after: '/discover' },
+    { id: 'manga', label: 'Manga', path: '/?view=manga', after: '/' },
+    { id: 'updates', label: 'Updates', path: '/#/updates', after: '/?view=manga' },
+    { id: 'anime', label: 'Anime', path: '/#/anime', after: '/?view=manga' },
+    { id: 'youtube', label: 'YouTube', path: '/#/youtube', after: '/#/anime' },
     { id: 'stats', label: 'Stats', path: '/#/stats', after: '/library' },
     { id: 'calendar', label: 'Calendar', path: '/#/calendar', after: '/#/anime' },
   ];
@@ -25,6 +29,16 @@
     .om-switch a{padding:7px 16px;border-radius:999px;color:var(--muted);font-size:13px;font-weight:600;text-decoration:none}
     .om-switch a.on{background:var(--accent-soft);color:var(--accent)}
     .mobile-nav .nav-item[data-om-tab]{display:none}
+    .sidebar .main-nav{display:flex;flex-direction:column}
+    .sidebar .main-nav .nav-item.om-hidden-item{display:none}
+    .sidebar .main-nav .nav-item.om-dim{opacity:.45}
+    .sidebar .main-nav.om-editing .nav-item{cursor:default}
+    .om-tools{margin-left:auto;display:inline-flex;gap:2px}
+    .om-tools button{width:22px;height:22px;padding:0;border:1px solid var(--border);border-radius:5px;background:var(--surface-raised);color:var(--muted);font-size:10px;line-height:1;cursor:pointer}
+    .om-tools button:hover{color:var(--text);border-color:var(--accent)}
+    .om-edit-nav{margin:6px 12px 0;padding:6px 10px;border:1px dashed var(--border);border-radius:7px;background:none;color:var(--subtle);font:inherit;font-size:11px;cursor:pointer;text-align:left}
+    .om-edit-nav:hover{color:var(--text);border-color:var(--accent)}
+    .sidebar.collapsed .om-edit-nav,.sidebar[data-collapsed=true] .om-edit-nav{display:none}
     .nav-item .om-badge{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#0b0c0e;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-sizing:border-box}
     .mobile-nav .nav-item .om-badge{position:absolute;top:4px;right:18%;margin:0}
     @media(max-width:760px){.mobile-nav .nav-item[data-om-tab="anime"],.mobile-nav .nav-item[data-om-tab="updates"]{display:flex}
@@ -80,12 +94,13 @@
       main.after(host);
     }
     document.body.classList.toggle('om-view-on', !!view && !!host);
+    const mangaView = !view && location.pathname === '/' && new URLSearchParams(location.search).get('view') === 'manga';
     for (const a of document.querySelectorAll('[data-om-tab]')) {
-      const on = !!view && a.dataset.omTab === view.id;
+      const on = (!!view && a.dataset.omTab === view.id) || (mangaView && a.dataset.omTab === 'manga');
       a.classList.toggle('active', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     }
-    if (view) for (const a of document.querySelectorAll('.main-nav .nav-item:not([data-om-tab]), .mobile-nav .nav-item:not([data-om-tab])'))
+    if (view || mangaView) for (const a of document.querySelectorAll('.main-nav .nav-item:not([data-om-tab]), .mobile-nav .nav-item:not([data-om-tab])'))
       if (a.classList.contains('active')) { a.classList.remove('active'); a.removeAttribute('aria-current'); }
     if (!host) return;
     const { path, search } = route();
@@ -120,11 +135,14 @@
     const dash = document.querySelector('.main-content .dashboard');
     if (!dash || active()) return;
     for (const hook of homeHooks) try { hook(dash); } catch (error) { console.error(error); }
-    if (dash.querySelector('.om-switch')) return;
+    const mangaOnly = new URLSearchParams(location.search).get('view') === 'manga';
+    const current = dash.querySelector('.om-switch');
+    if (current && current.dataset.mode === String(mangaOnly)) return;
+    current?.remove();
     const sw = document.createElement('div');
-    sw.className = 'om-switch';
-    sw.innerHTML = '<a class="on" href="/">Manga &amp; novels</a><a href="/#/anime">Anime</a>';
-    sw.lastChild.addEventListener('click', e => { e.preventDefault(); go('/anime'); });
+    sw.className = 'om-switch'; sw.dataset.mode = String(mangaOnly);
+    sw.innerHTML = `<a class="${mangaOnly ? '' : 'on'}" href="/">Everything</a><a class="${mangaOnly ? 'on' : ''}" href="/?view=manga">Manga &amp; novels</a><a href="/#/anime">Anime</a>`;
+    sw.addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); go(a.getAttribute('href')); });
     dash.prepend(sw);
   }
 
@@ -137,8 +155,61 @@
   let pending = 0;
   new MutationObserver(() => {
     if (pending) return;
-    pending = requestAnimationFrame(() => { pending = 0; sync(); homeSwitch(); runPageHooks(); });
+    pending = requestAnimationFrame(() => { pending = 0; sync(); homeSwitch(); runPageHooks(); applySidebar(); });
   }).observe(document.body, { childList: true, subtree: true });
+
+  // ---------- Reorder / hide sidebar items (saved on this device) ----------
+  const SIDEBAR = 'omnireader:sidebar';
+  const sidebarPrefs = () => { try { return { order: [], hidden: [], ...JSON.parse(localStorage.getItem(SIDEBAR) || '{}') }; } catch { return { order: [], hidden: [] }; } };
+  let editing = false;
+  const navKey = a => a.getAttribute('href') || a.textContent.trim();
+  function applySidebar() {
+    const nav = document.querySelector('.sidebar .main-nav');
+    if (!nav) return;
+    const p = sidebarPrefs();
+    const items = [...nav.querySelectorAll(':scope > .nav-item')];
+    const keys = items.map(navKey);
+    const order = [...p.order.filter(k => keys.includes(k)), ...keys.filter(k => !p.order.includes(k))];
+    for (const a of items) {
+      const i = order.indexOf(navKey(a));
+      if (a.style.order !== String(i)) a.style.order = String(i);
+      const hide = p.hidden.includes(navKey(a));
+      a.classList.toggle('om-hidden-item', hide && !editing);
+      a.classList.toggle('om-dim', hide && editing);
+      let tools = a.querySelector('.om-tools');
+      if (editing && !tools) {
+        a.insertAdjacentHTML('beforeend', `<span class="om-tools"><button type="button" data-m="-1" title="Move up">▲</button><button type="button" data-m="1" title="Move down">▼</button><button type="button" data-h title="Show or hide">${hide ? '◌' : '●'}</button></span>`);
+      } else if (!editing && tools) tools.remove();
+      else if (tools) tools.querySelector('[data-h]').textContent = hide ? '◌' : '●';
+    }
+    let edit = nav.parentElement.querySelector('.om-edit-nav');
+    if (!edit) {
+      edit = document.createElement('button');
+      edit.type = 'button'; edit.className = 'om-edit-nav';
+      nav.after(edit);
+      edit.addEventListener('click', () => { editing = !editing; applySidebar(); });
+    }
+    const label = editing ? '✓ Done' : '⇅ Edit sidebar';
+    if (edit.textContent !== label) edit.textContent = label;
+    nav.classList.toggle('om-editing', editing);
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.main-nav .om-tools button');
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const a = b.closest('.nav-item'), nav = a.parentElement;
+    const p = sidebarPrefs();
+    const keys = [...nav.querySelectorAll(':scope > .nav-item')].sort((x, y) => Number(x.style.order) - Number(y.style.order)).map(navKey);
+    const key = navKey(a);
+    if (b.dataset.h !== undefined) p.hidden = p.hidden.includes(key) ? p.hidden.filter(k => k !== key) : [...p.hidden, key];
+    else {
+      const i = keys.indexOf(key), j = i + Number(b.dataset.m);
+      if (j >= 0 && j < keys.length) [keys[i], keys[j]] = [keys[j], keys[i]];
+      p.order = keys;
+    }
+    try { localStorage.setItem(SIDEBAR, JSON.stringify(p)); } catch { /* */ }
+    applySidebar();
+  }, true);
 
   window.omViews = {
     register(view) { views.push(view); sync(); },
