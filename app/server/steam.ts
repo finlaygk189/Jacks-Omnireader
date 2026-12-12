@@ -81,6 +81,20 @@ export function steamRoutes(dataDir: string, isLocal: (req: Request) => boolean)
       games, recent: (recent.response?.games || []).map((g: any) => ({ appid: g.appid, name: g.name, recentMinutes: g.playtime_2weeks || 0, minutes: g.playtime_forever || 0 })),
     });
   });
+  // Artwork for games whose image lives at a unique address (newer releases): ask the public store.
+  const art = new Map<number, string | null>();
+  router.get('/art/:appid', async (req, res) => {
+    const appid = z.coerce.number().int().positive().parse(req.params.appid);
+    if (!art.has(appid)) {
+      const r = await fetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&filters=basic`, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      const j: any = r?.ok ? await r.json().catch(() => null) : null;
+      const url = j?.[appid]?.data?.header_image || null;
+      art.set(appid, typeof url === 'string' && /^https:\/\/[\w.-]+\.steamstatic\.com\//.test(url) ? url : null);
+    }
+    const url = art.get(appid);
+    if (!url) { res.status(404).end(); return; }
+    res.set('Cache-Control', 'max-age=86400').redirect(302, url);
+  });
   router.get('/achievements/:appid', async (req, res) => {
     const appid = z.coerce.number().int().positive().parse(req.params.appid);
     const { steamId } = read();

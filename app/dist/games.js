@@ -76,7 +76,7 @@
   async function openGame(root, game) {
     const layer = document.createElement('div');
     layer.className = 'ach';
-    layer.innerHTML = `<div class="panel"><div class="top"><img src="${img(game.appid)}" alt=""></div><div class="head"><h2>${esc(game.name)}</h2><button class="btn" type="button" data-close>Close</button></div>
+    layer.innerHTML = `<div class="panel"><div class="top"><img src="${img(game.appid)}" alt="" data-app-img="${game.appid}"></div><div class="head"><h2>${esc(game.name)}</h2><button class="btn" type="button" data-close>Close</button></div>
       <p class="note" style="padding:0 20px">${hours(game.minutes)} played${game.lastPlayed ? ` · last played ${new Date(game.lastPlayed).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</p>
       <div data-body><p class="note" style="padding:0 20px">Loading achievements…</p></div></div>`;
     const close = () => { layer.remove(); removeEventListener('keydown', onKey); };
@@ -96,6 +96,15 @@
     } catch (error) { layer.querySelector('[data-body]').innerHTML = `<p class="err" style="padding:0 20px">${esc(error.message)}</p>`; }
   }
 
+  // Newer games keep their artwork under store_item_assets; fall back to that, then hide.
+  document.addEventListener('error', e => {
+    const im = e.target;
+    if (!(im instanceof HTMLImageElement) || !im.dataset.appImg) return;
+    const id = im.dataset.appImg, step = Number(im.dataset.step || 0);
+    const next = [`https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${id}/header.jpg`, `/api/games/art/${id}`][step];
+    if (next) { im.dataset.step = String(step + 1); im.src = next; } else im.style.visibility = 'hidden';
+  }, true);
+
   async function mount(host, _path, _params, reuse) {
     const root = reuse || document.createElement('div');
     root.className = 'om-gm';
@@ -111,7 +120,7 @@
     const total = games.reduce((t, g) => t + g.minutes, 0), fortnight = games.reduce((t, g) => t + g.recentMinutes, 0);
     const played = games.filter(g => g.minutes > 0).length;
     const state = { q: '', sort: 'recent' };
-    const card = g => `<button class="g" type="button" data-app="${g.appid}"><img src="${img(g.appid)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
+    const card = g => `<button class="g" type="button" data-app="${g.appid}"><img src="${img(g.appid)}" alt="" loading="lazy" data-app-img="${g.appid}">
       <div><b>${esc(g.name)}</b><small>${hours(g.minutes)}${g.recentMinutes ? ` · ${hours(g.recentMinutes)} in the last 2 weeks` : ''}</small></div></button>`;
     root.innerHTML = `<span class="eyebrow">PLAY</span><h1>Games</h1>
       <div class="me"><img src="${esc(p.avatar)}" alt=""><div><h2><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a></h2>
