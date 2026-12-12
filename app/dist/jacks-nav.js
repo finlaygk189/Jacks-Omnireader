@@ -12,9 +12,9 @@
     stats: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
   };
   const TABS = [
-    { id: 'manga', label: 'Manga', path: '/?view=manga', after: '/' },
-    { id: 'updates', label: 'Updates', path: '/#/updates', after: '/?view=manga' },
-    { id: 'anime', label: 'Anime', path: '/#/anime', after: '/?view=manga' },
+    { id: 'manga', label: 'Manga', path: '/#manga', after: '/' },
+    { id: 'updates', label: 'Updates', path: '/#/updates', after: '/#manga' },
+    { id: 'anime', label: 'Anime', path: '/#/anime', after: '/#manga' },
     { id: 'youtube', label: 'YouTube', path: '/#/youtube', after: '/#/anime' },
     { id: 'stats', label: 'Stats', path: '/#/stats', after: '/library' },
     { id: 'calendar', label: 'Calendar', path: '/#/calendar', after: '/#/anime' },
@@ -57,8 +57,10 @@
   const own = path => views.some(v => path === v.prefix || path.startsWith(v.prefix + '/') || path.startsWith(v.prefix + '?'));
 
   function go(path) {
-    path = path.replace(/^\/#/, '');
-    if (own(path)) path = '/#' + path;
+    if (path !== '/#manga') {
+      path = path.replace(/^\/#/, '');
+      if (own(path)) path = '/#' + path;
+    }
     if (path === location.pathname + location.search + location.hash) return;
     // Same state shape React Router writes, so its back/forward bookkeeping stays right.
     const state = { usr: null, key: Math.random().toString(36).slice(2, 10), idx: (history.state?.idx ?? 0) + 1 };
@@ -94,12 +96,14 @@
       main.after(host);
     }
     document.body.classList.toggle('om-view-on', !!view && !!host);
-    const mangaView = !view && location.pathname === '/' && new URLSearchParams(location.search).get('view') === 'manga';
+    const mangaView = !view && location.pathname === '/' && location.hash === '#manga';
     for (const a of document.querySelectorAll('[data-om-tab]')) {
       const on = (!!view && a.dataset.omTab === view.id) || (mangaView && a.dataset.omTab === 'manga');
       a.classList.toggle('active', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     }
+    // Back on plain Home: React doesn't re-mark it active (its route didn't change), so do it here.
+    if (!view && !mangaView && location.pathname === '/') for (const a of document.querySelectorAll('.nav-item[href="/"]:not([data-om-tab])')) { a.classList.add('active'); a.setAttribute('aria-current', 'page'); }
     if (view || mangaView) for (const a of document.querySelectorAll('.main-nav .nav-item:not([data-om-tab]), .mobile-nav .nav-item:not([data-om-tab])'))
       if (a.classList.contains('active')) { a.classList.remove('active'); a.removeAttribute('aria-current'); }
     if (!host) return;
@@ -135,23 +139,25 @@
     const dash = document.querySelector('.main-content .dashboard');
     if (!dash || active()) return;
     for (const hook of homeHooks) try { hook(dash); } catch (error) { console.error(error); }
-    const mangaOnly = new URLSearchParams(location.search).get('view') === 'manga';
+    const mangaOnly = location.hash === '#manga';
     const current = dash.querySelector('.om-switch');
     if (current && current.dataset.mode === String(mangaOnly)) return;
     current?.remove();
     const sw = document.createElement('div');
     sw.className = 'om-switch'; sw.dataset.mode = String(mangaOnly);
-    sw.innerHTML = `<a class="${mangaOnly ? '' : 'on'}" href="/">Everything</a><a class="${mangaOnly ? 'on' : ''}" href="/?view=manga">Manga &amp; novels</a><a href="/#/anime">Anime</a>`;
+    sw.innerHTML = `<a class="${mangaOnly ? '' : 'on'}" href="/">Everything</a><a class="${mangaOnly ? 'on' : ''}" href="/#manga">Manga &amp; novels</a><a href="/#/anime">Anime</a>`;
     sw.addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault(); go(a.getAttribute('href')); });
     dash.prepend(sw);
   }
 
   for (const method of ['pushState', 'replaceState']) {
     const original = history[method];
-    history[method] = function (...args) { const result = original.apply(this, args); queueMicrotask(sync); return result; };
+    history[method] = function (...args) { const result = original.apply(this, args); refresh(); return result; };
   }
-  window.addEventListener('popstate', () => queueMicrotask(sync));
-  window.addEventListener('hashchange', () => queueMicrotask(sync));
+  // Address-only changes (e.g. Home <-> Manga) don't touch the page, so re-run everything.
+  const refresh = () => queueMicrotask(() => { sync(); homeSwitch(); runPageHooks(); applySidebar(); });
+  window.addEventListener('popstate', refresh);
+  window.addEventListener('hashchange', refresh);
   let pending = 0;
   new MutationObserver(() => {
     if (pending) return;
@@ -199,7 +205,8 @@
     e.preventDefault(); e.stopPropagation();
     const a = b.closest('.nav-item'), nav = a.parentElement;
     const p = sidebarPrefs();
-    const keys = [...nav.querySelectorAll(':scope > .nav-item')].sort((x, y) => Number(x.style.order) - Number(y.style.order)).map(navKey);
+    const dom = [...nav.querySelectorAll(':scope > .nav-item')].map(navKey);
+    const keys = [...p.order.filter(k => dom.includes(k)), ...dom.filter(k => !p.order.includes(k))];
     const key = navKey(a);
     if (b.dataset.h !== undefined) p.hidden = p.hidden.includes(key) ? p.hidden.filter(k => k !== key) : [...p.hidden, key];
     else {

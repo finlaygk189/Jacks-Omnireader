@@ -98,7 +98,7 @@
   // ---------- Home = everything: anime rows next to manga (hidden on the Manga tab) ----------
   let animeHome = null, animeHomeAt = 0, buildingAnime = false;
   V().onHome(async dash => {
-    const mangaOnly = new URLSearchParams(location.search).get('view') === 'manga';
+    const mangaOnly = location.hash === '#manga';
     const existing = dash.querySelector('.om-anime-home');
     if (mangaOnly) { existing?.remove(); return; }
     if (existing || buildingAnime) return;
@@ -114,7 +114,7 @@
         animeHome = { watching: list.entries.filter(e => ['CURRENT', 'REPEATING'].includes(e.status)).sort((a, b) => b.updatedAt - a.updatedAt),
           airing: cal.items.filter(i => i.kind === 'anime') };
       }
-      if (!dash.isConnected || dash.querySelector('.om-anime-home') || new URLSearchParams(location.search).get('view') === 'manga') return;
+      if (!dash.isConnected || dash.querySelector('.om-anime-home') || location.hash === '#manga') return;
       const { watching, airing } = animeHome;
       if (!watching.length && !airing.length) return;
       const card = (href, cover, label, title, line, pct, meta) => `<a class="continue-card" href="${esc(href)}" data-om-go><div class="cover cover-manga">${cover ? `<img alt="" loading="lazy" src="${esc(cover)}">` : ''}</div>
