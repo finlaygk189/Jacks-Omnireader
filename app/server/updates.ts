@@ -19,6 +19,10 @@ export function updatesRoutes(db: DB, deps: Deps) {
   CREATE TABLE IF NOT EXISTS jacks_updates(user_id TEXT NOT NULL, title_id TEXT NOT NULL, chapter_id TEXT NOT NULL, chapter_json TEXT NOT NULL, found_at TEXT NOT NULL, PRIMARY KEY(user_id,chapter_id));
   CREATE TABLE IF NOT EXISTS jacks_title_cadence(user_id TEXT NOT NULL, title_id TEXT NOT NULL, last_published TEXT, gap_days REAL, last_number REAL, updated_at TEXT NOT NULL, PRIMARY KEY(user_id,title_id));
   CREATE TABLE IF NOT EXISTS jacks_updates_state(user_id TEXT PRIMARY KEY, last_check TEXT, last_error TEXT, seen_at TEXT);`);
+  // Clear entries flagged before the "only higher numbers are new" rule (e.g. a source that
+  // returned a longer list on its second check).
+  db.prepare(`DELETE FROM jacks_updates WHERE EXISTS (SELECT 1 FROM jacks_title_cadence c WHERE c.user_id=jacks_updates.user_id AND c.title_id=jacks_updates.title_id
+    AND c.last_number IS NOT NULL AND json_extract(jacks_updates.chapter_json,'$.number') IS NOT NULL AND json_extract(jacks_updates.chapter_json,'$.number') < c.last_number - 10)`).run();
   let running: Promise<void> | null = null;
   let progress = { done: 0, total: 0 };
 
@@ -34,6 +38,10 @@ export function updatesRoutes(db: DB, deps: Deps) {
     ]) as { chapters: any[] };
     const chapters = (detail?.chapters || []).filter(c => c?.id);
     for (const chapter of chapters) deps.remember(chapter);
+    // Highest chapter number known before this check: older numbers that appear now (a source
+    // returning a longer list, or a re-upload) aren't new chapters.
+    const before: any = db.prepare('SELECT last_number FROM jacks_title_cadence WHERE user_id=? AND title_id=?').get(uid, titleId);
+    const prevMax = before?.last_number != null ? Number(before.last_number) : null;
     rememberCadence(uid, titleId, chapters);
     const baseline = !db.prepare('SELECT 1 FROM jacks_chapter_seen WHERE user_id=? AND title_id=? LIMIT 1').get(uid, titleId);
     const seen = db.prepare('INSERT OR IGNORE INTO jacks_chapter_seen VALUES(?,?,?)');
@@ -42,7 +50,8 @@ export function updatesRoutes(db: DB, deps: Deps) {
     let found = 0;
     const now = new Date().toISOString();
     for (const chapter of chapters) {
-      if (seen.run(uid, titleId, chapter.id).changes && !baseline && !read.get(uid, chapter.id)) {
+      const isOld = prevMax != null && Number.isFinite(Number(chapter.number)) && Number(chapter.number) <= prevMax;
+      if (seen.run(uid, titleId, chapter.id).changes && !baseline && !isOld && !read.get(uid, chapter.id)) {
         add.run(uid, titleId, chapter.id, JSON.stringify({ id: chapter.id, number: chapter.number, title: chapter.title, publishedAt: chapter.publishedAt, language: chapter.language }), now);
         found++;
       }
@@ -52,13 +61,22 @@ export function updatesRoutes(db: DB, deps: Deps) {
 
   // How often a series gets chapters: the median gap between its recent release days.
   function rememberCadence(uid: string, titleId: string, chapters: any[]) {
-    const days = [...new Set(chapters.map(c => Date.parse(c.publishedAt || '')).filter(Number.isFinite).map(t => Math.floor(t / 86400_000)))].sort((a, b) => b - a);
+    // When each chapter number first appeared (sources list re-uploads and other groups' versions too).
+    const first = new Map<number, number>();
+    for (const c of chapters) {
+      const n = Number(c.number), t = Date.parse(c.publishedAt || '');
+      if (!Number.isFinite(n) || !Number.isFinite(t) || !Number.isInteger(n)) continue;
+      first.set(n, Math.min(first.get(n) ?? Infinity, t));
+    }
     const numbers = chapters.map(c => Number(c.number)).filter(Number.isFinite);
-    const gaps = days.slice(0, 9).flatMap((d, i, all) => i ? [all[i - 1] - d] : []).filter(g => g > 0).sort((a, b) => a - b);
-    const gap = gaps.length >= 3 ? gaps[Math.floor(gaps.length / 2)] : null;
+    const top = numbers.length ? Math.max(...numbers) : null;
+    const recent = [...first].filter(([n]) => top == null || n >= top - 12).sort((a, b) => b[0] - a[0]).slice(0, 9);
+    const gaps = recent.flatMap(([, t], i, all) => i ? [(all[i - 1][1] - t) / 86400_000] : []).filter(g => g >= 0.5).sort((a, b) => a - b);
+    const gap = gaps.length >= 3 ? Math.round(gaps[Math.floor(gaps.length / 2)]) : null;
+    const days = recent.length ? [Math.floor(recent[0][1] / 86400_000)] : [];
     db.prepare(`INSERT INTO jacks_title_cadence VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,title_id) DO UPDATE SET last_published=excluded.last_published,
       gap_days=excluded.gap_days,last_number=excluded.last_number,updated_at=excluded.updated_at`).run(uid, titleId,
-      days.length ? new Date(days[0] * 86400_000).toISOString() : null, gap, numbers.length ? Math.max(...numbers) : null, new Date().toISOString());
+      days.length ? new Date(days[0] * 86400_000).toISOString() : null, gap, top, new Date().toISOString());
   }
   function checkAll(): Promise<void> {
     if (running) return running;
