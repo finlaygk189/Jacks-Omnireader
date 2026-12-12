@@ -5,8 +5,6 @@
   const esc = v => window.omViews.esc(v);
   const css = document.createElement('style');
   css.textContent = `
-    .om-cal h1{font-size:28px;margin:4px 0 6px}
-    .om-cal .sub{color:var(--muted);font-size:13px;margin:0 0 16px}
     .om-cal .nav{display:flex;gap:8px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
     .om-cal .nav button{padding:8px 13px;border:1px solid var(--border);border-radius:8px;background:var(--surface-raised);color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
     .om-cal .nav b{margin-left:6px}

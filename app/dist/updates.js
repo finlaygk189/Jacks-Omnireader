@@ -8,8 +8,6 @@
 
   const css = document.createElement('style');
   css.textContent = `
-    .om-up h1{font-size:28px;margin:4px 0 6px}
-    .om-up .sub{color:var(--muted);font-size:13px;margin:0 0 18px}
     .om-up .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:22px}
     .om-up .btn{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-raised);color:var(--text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
     .om-up .btn:hover{border-color:var(--accent)}

@@ -10,8 +10,6 @@
 
   const css = document.createElement('style');
   css.textContent = `
-    .om-yt h1{font-size:28px;margin:4px 0 6px}
-    .om-yt .sub{color:var(--muted);font-size:13px;margin:0 0 20px;max-width:780px}
     .om-yt section{margin:0 0 28px}
     .om-yt .head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
     .om-yt h2{font-size:17px;margin:0}

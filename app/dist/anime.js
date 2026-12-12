@@ -19,7 +19,6 @@
 
   const css = document.createElement('style');
   css.textContent = `
-    .om-an h1{font-size:28px;margin:4px 0 14px}
     .om-an .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:22px}
     .om-an .om-q{flex:1;min-width:220px;display:flex;flex-direction:row;align-items:center;gap:8px;padding:0 14px;border:1px solid var(--border);border-radius:999px;background:var(--surface);height:44px;box-sizing:border-box}
     .om-an .om-q svg{flex:none;color:var(--muted)}.om-an .om-q input{flex:1;min-width:0;height:100%;border:0!important;background:none!important;box-shadow:none!important;color:var(--text);font:inherit;font-size:14px;padding:0!important;margin:0;outline:none;text-align:left}

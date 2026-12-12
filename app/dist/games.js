@@ -8,7 +8,6 @@
 
   const css = document.createElement('style');
   css.textContent = `
-    .om-gm h1{font-size:28px;margin:4px 0 14px}
     .om-gm .note{color:var(--muted);font-size:13px}
     .om-gm .err{color:var(--danger);font-size:13px}
     .om-gm .me{display:flex;gap:16px;align-items:center;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--surface);margin-bottom:22px;flex-wrap:wrap}

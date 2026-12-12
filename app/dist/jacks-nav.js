@@ -29,6 +29,8 @@
   css.textContent = `
     body.om-view-on .main-content{display:none!important}
     #om-view{display:none;flex:1;min-width:0;padding:28px 34px 120px;box-sizing:border-box}
+    #om-view .page-heading .who{display:flex;align-items:center;gap:12px}
+    #om-view .page-heading p.sub{margin-bottom:0}
     body.om-view-on #om-view{display:block}
     @media(max-width:760px){#om-view{padding:18px 16px 110px}}
     .om-switch{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--border);border-radius:999px;background:var(--surface);margin:0 0 18px}
@@ -90,6 +92,23 @@
     }
   }
 
+  // Add-on pages take the app's own margins (which change with screen size) and page-heading
+  // block, so they line up with Home, My books, Discover and Settings.
+  function matchLayout(host, main) {
+    const cs = getComputedStyle(main);
+    for (const k of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'maxWidth']) if (host.style[k] !== cs[k]) host.style[k] = cs[k];
+    host.style.margin = '0 auto'; host.style.width = '100%';
+    for (const h1 of host.querySelectorAll('h1')) {
+      const unit = h1.closest('.who') || h1;
+      if (unit.closest('.page-heading') || !unit.previousElementSibling?.classList.contains('eyebrow')) continue;
+      const eyebrow = unit.previousElementSibling, after = unit.nextElementSibling;
+      const wrap = document.createElement('div'); wrap.className = 'page-heading';
+      const inner = document.createElement('div'); wrap.append(inner);
+      eyebrow.before(wrap);
+      inner.append(eyebrow, unit);
+      if (after && after.tagName === 'P' && after.classList.contains('sub')) inner.append(after);
+    }
+  }
   let mounted = null;
   const badges = {};
   function sync() {
@@ -102,6 +121,7 @@
       main.after(host);
     }
     document.body.classList.toggle('om-view-on', !!view && !!host);
+    if (host && main && view) matchLayout(host, main);
     const mangaView = !view && location.pathname === '/' && location.hash === '#manga';
     for (const a of document.querySelectorAll('[data-om-tab]')) {
       const on = (!!view && a.dataset.omTab === view.id) || (mangaView && a.dataset.omTab === 'manga');

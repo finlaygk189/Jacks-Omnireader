@@ -37,11 +37,9 @@
   // ---------- Stats page ----------
   const css = document.createElement('style');
   css.textContent = `
-    .om-st h1{font-size:28px;margin:4px 0 6px}
-    .om-st .sub{color:var(--muted);font-size:13px;margin:0 0 22px}
     .om-st .who{display:flex;align-items:center;gap:12px;margin-bottom:8px}
     .om-st .who img{width:44px;height:44px;border-radius:50%;object-fit:cover}
-    .om-st .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-bottom:26px}
+    .om-st .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:26px}
     .om-st .tile{padding:16px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
     .om-st .tile b{display:block;font-size:24px;margin:6px 0 2px;color:var(--text)}
     .om-st .tile span,.om-st .tile small{color:var(--muted);font-size:12px}
