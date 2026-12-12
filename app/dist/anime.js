@@ -439,6 +439,13 @@
       stremioBox.innerHTML = `<a class="btn" href="${esc(app)}" style="width:100%;justify-content:center;background:#7b5bf5;border-color:#7b5bf5;color:#fff">▶ Open in Stremio</a>
         <a class="note" href="${esc(web)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:6px;color:var(--muted)">or Stremio Web ↗</a>
         ${imdb && m.format !== 'MOVIE' && related.some(e => e.relationType === 'PREQUEL') ? '<p class="note" style="margin:6px 0 0">Stremio lists every season together; pick this season there.</p>' : ''}`;
+      // Tell the Discord status what you've gone to watch (Stremio itself can't tell OmniReader).
+      const watchingNow = () => {
+        const next = (entry?.progress || 0) + 1;
+        const known = m.format !== 'MOVIE' && entry?.status !== 'COMPLETED' && (!m.episodes || next <= m.episodes);
+        window.dispatchEvent(new CustomEvent('omnireader:stremio-watch', { detail: { mediaId: m.id, title: titleOf(m), episode: known ? next : null, minutes: m.duration || 24 } }));
+      };
+      for (const a of stremioBox.querySelectorAll('a')) a.addEventListener('click', watchingNow);
     }).catch(() => {});
 
     // Free episodes from official channels

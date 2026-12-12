@@ -7,6 +7,16 @@
   const load = async () => { try { settings = await api('/api/discord'); } catch { settings = null; } return settings; };
   load();
   window.addEventListener('omnireader:video-playing', e => { if (e.detail?.mediaId) watching = { ...e.detail, at: Date.now() }; });
+  // Opened in Stremio: show it for one episode's length (plus a little), or until you start reading.
+  const EXT = 'omnireader:discord-stremio';
+  let external = null;
+  try { external = JSON.parse(localStorage.getItem(EXT) || 'null'); } catch { /* */ }
+  window.addEventListener('omnireader:stremio-watch', e => {
+    if (!e.detail?.mediaId) return;
+    external = { ...e.detail, start: Date.now(), until: Date.now() + ((e.detail.minutes || 24) + 6) * 60_000 };
+    try { localStorage.setItem(EXT, JSON.stringify(external)); } catch { /* */ }
+    beat();
+  });
 
   function now() {
     const read = location.pathname.match(/^\/read\/([^/]+)\//);
@@ -18,6 +28,8 @@
     const anime = location.hash.match(/^#\/anime\/(\d+)/);
     if (watching && anime && Number(anime[1]) === watching.mediaId && Date.now() - watching.at < 4 * 3600_000)
       return { kind: 'watching', title: watching.title, detail: watching.episode ? `Episode ${watching.episode}` : undefined, mediaId: watching.mediaId };
+    if (external && Date.now() < external.until)
+      return { kind: 'watching', title: external.title, detail: external.episode ? `Episode ${external.episode}` : 'on Stremio', mediaId: external.mediaId };
     return null;
   }
   let last = '';
