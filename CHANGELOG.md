@@ -144,3 +144,4 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
 - **Discord alerts:** new chapters and new episodes are posted to a channel through a webhook.
 - **My library and My shows** use the same layout as My books: heading, summary cards, AniList sync bar, status tabs with counts, toolbar and cover grid.
 - **Every add-on page** now uses the app's own margins and page heading, so all pages line up.
+- **Tidier sidebar:** Home, Discover, Anime, YouTube, My library, Updates, Stats, Games, then More (Sources, Import a book, Offline downloads). My library switches between Everything, Books and Shows; Updates between New chapters and This week. Anime's My list opens My shows. Stats has a Gaming section.
