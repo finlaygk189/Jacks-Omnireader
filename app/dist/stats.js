@@ -108,6 +108,16 @@
     host.innerHTML = '<div class="om-st"><span class="eyebrow">YOUR PROFILE</span><h1>Stats</h1><p class="sub">Loading…</p></div>';
     const root = host.firstChild;
     let stats;
+    // Bring in episodes watched elsewhere (e.g. Stremio scrobbling to AniList) first, briefly.
+    try {
+      const sync = (async () => {
+        const status = await window.omViews.api('/api/anilist/status');
+        if (!status.connected) return;
+        const { entries } = await window.omViews.api('/api/anilist/anime-list');
+        await window.omViews.api('/api/anime/list/import', { method: 'POST', body: { entries, offset: -new Date().getTimezoneOffset() } });
+      })();
+      await Promise.race([sync, new Promise(r => setTimeout(r, 4000))]);
+    } catch { /* AniList optional */ }
     try {
       const date = new Date();
       stats = await window.omViews.api(`/api/stats?today=${today(date)}&offset=${-date.getTimezoneOffset()}`);

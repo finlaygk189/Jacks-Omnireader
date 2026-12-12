@@ -222,14 +222,24 @@ export function animeRoutes(db: DB) {
     if (today.success) db.prepare('DELETE FROM jacks_watch_log WHERE user_id=? AND day=? AND media_id=?').run(uid(req), today.data, mediaId);
     res.json({ ok: true });
   });
-  // Bring in an AniList list. The newer side wins; imports never count as watch time.
+  // Bring in an AniList list. The newer side wins. Episodes watched elsewhere (e.g. Stremio
+  // scrobbling to AniList) count as watch time on the day AniList recorded them, but only
+  // for shows already here or updated in the last 3 days, so a first import isn't counted.
   router.post('/list/import', (req, res) => {
+    const offset = z.coerce.number().int().min(-900).max(900).default(0).parse(req.body.offset);
+    const dayOf = (seconds: number) => new Date(seconds * 1000 + offset * 60_000).toISOString().slice(0, 10);
+    const logWatch = db.prepare(`INSERT INTO jacks_watch_log VALUES(?,?,?,?,?) ON CONFLICT(user_id,day,media_id) DO UPDATE SET
+      episodes=episodes+excluded.episodes,minutes=minutes+excluded.minutes`);
     const entries = z.array(z.object({ mediaId: z.number().int().positive(), status: STATUS, progress: z.number().int().min(0).max(10000),
       score: z.number().min(0).max(10).nullish(), updatedAt: z.number().int().min(0), media: mediaInfo })).max(5000).parse(req.body.entries);
     let changed = 0;
     for (const entry of entries) {
-      const local: any = db.prepare('SELECT updated_at FROM jacks_anime_list WHERE user_id=? AND media_id=?').get(uid(req), entry.mediaId);
+      const local: any = db.prepare('SELECT updated_at,progress FROM jacks_anime_list WHERE user_id=? AND media_id=?').get(uid(req), entry.mediaId);
       if (local && Number(local.updated_at) >= entry.updatedAt * 1000) continue;
+      const recent = Date.now() - entry.updatedAt * 1000 < 3 * 86400_000;
+      const watched = entry.progress - (local ? Number(local.progress) : 0);
+      if (watched > 0 && (local || recent) && entry.updatedAt)
+        logWatch.run(uid(req), dayOf(entry.updatedAt), entry.mediaId, watched, watched * (entry.media.duration || 24));
       db.prepare(`INSERT INTO jacks_anime_list VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id,media_id) DO UPDATE SET status=excluded.status,
         progress=excluded.progress,score=excluded.score,title=excluded.title,cover_url=excluded.cover_url,episodes=excluded.episodes,
         duration=excluded.duration,format=excluded.format,updated_at=excluded.updated_at`).run(uid(req), entry.mediaId, entry.status, entry.progress,

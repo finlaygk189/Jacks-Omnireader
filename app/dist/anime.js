@@ -129,7 +129,7 @@
     if (imported || !(await anilistOn())) return 0;
     imported = true;
     const { entries } = await api('/api/anilist/anime-list');
-    const { changed } = await api('/api/anime/list/import', { method: 'POST', body: { entries } });
+    const { changed } = await api('/api/anime/list/import', { method: 'POST', body: { entries, offset: -new Date().getTimezoneOffset() } });
     if (changed) await getList(true);
     return changed;
   }
