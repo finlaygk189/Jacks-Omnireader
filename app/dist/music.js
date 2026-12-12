@@ -9,7 +9,7 @@
   const TOKEN_KEY = 'omnireader:spotify-token';
   const PKCE_KEY = 'omnireader:spotify-pkce';
   const REDIRECT = `${location.origin}/`;
-  const SCOPES = 'user-read-playback-state user-modify-playback-state playlist-read-private';
+  const SCOPES = 'user-read-playback-state user-modify-playback-state playlist-read-private user-top-read user-read-recently-played';
   const MOODS = ['calm', 'comedy', 'romantic', 'tense', 'sad'];
   const MOOD_LABEL = { calm: 'Calm', comedy: 'Comedy', romantic: 'Romantic', tense: 'Tense', sad: 'Sad', any: 'Any' };
   const PROVIDER_LABEL = { spotify: 'Spotify', youtube: 'YouTube' };
@@ -66,7 +66,7 @@
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Error(j.error_description || j.error || `Spotify sign-in failed (${r.status})`);
-    token = { access: j.access_token, refresh: j.refresh_token || token.refresh, expires: Date.now() + (j.expires_in - 60) * 1000 };
+    token = { access: j.access_token, refresh: j.refresh_token || token.refresh, scope: j.scope ?? token.scope ?? '', expires: Date.now() + (j.expires_in - 60) * 1000 };
     saveToken();
   }
   async function finishSignIn() {
@@ -652,6 +652,14 @@
   for (const el of [btn, panel, corner]) for (const t of ['click', 'pointerdown', 'touchstart', 'wheel']) el.addEventListener(t, e => e.stopPropagation());
   btn.addEventListener('click', () => { if (!panel.classList.toggle('om-hidden')) { window.omDock?.opened('music'); updateNow(); } render(); });
   window.omDock?.onOther('music', () => panel.classList.toggle('om-hidden', true));
+  // For the Stats page: read-only Spotify calls with the same sign-in.
+  window.omSpotify = {
+    signedIn,
+    configured: () => !!cfg.clientId,
+    hasScopes: (...need) => need.every(x => (token.scope || '').split(' ').includes(x)),
+    get: path => api(path),
+    connect,
+  };
 
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   function setStatus(s) { st.status = s; render(); }

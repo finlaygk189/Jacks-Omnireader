@@ -67,6 +67,13 @@
     .om-st .top b{display:block;font-size:14px;margin-bottom:4px}
     .om-st .top small{color:var(--muted);font-size:12px}
     .om-st .top.games img{width:107px;height:50px}
+    .om-st .artists{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:14px;margin-bottom:18px}
+    .om-st .artists a{color:inherit;text-decoration:none;text-align:center;font-size:13px}
+    .om-st .artists img,.om-st .artists .ph{display:block;width:100%;aspect-ratio:1;border-radius:50%;object-fit:cover;background:var(--surface-raised);margin-bottom:8px}
+    .om-st .artists small{display:block;color:var(--muted);font-size:11px}
+    .om-st .top.music img{width:56px;height:56px}
+    .om-st .chips{display:flex;flex-wrap:wrap;gap:6px}
+    .om-st .chips span{padding:4px 10px;border:1px solid var(--border);border-radius:99px;font-size:12px;color:var(--muted)}
     .om-st .rank{color:var(--subtle);font-weight:700;width:18px;text-align:center;flex:none}
     .om-st .seg{display:inline-flex;gap:2px;margin-left:auto;padding:3px;border:1px solid var(--border);border-radius:99px}
     .om-st .seg button{border:0;background:none;color:var(--muted);font:inherit;font-size:12px;padding:4px 10px;border-radius:99px;cursor:pointer}
@@ -148,6 +155,7 @@
       <section><h2>Top series</h2><div class="top" data-top></div></section>
       <section data-anime-top hidden><h2>Top anime</h2><div class="top" data-atop></div></section>
       <section data-games hidden></section>
+      <section data-spotify hidden></section>
       <section data-anilist hidden></section>
       <section data-backups><h2>Backups</h2><div class="card" data-bk>Loading…</div></section>`;
 
@@ -217,6 +225,58 @@
           <div class="top games">${top.map((g, i) => `<a href="/#/games" data-link><span class="rank">${i + 1}</span><img src="https://cdn.akamai.steamstatic.com/steam/apps/${g.appid}/header.jpg" alt="" loading="lazy" data-app-img="${g.appid}">
             <span><b>${esc(g.name)}</b><small>${num(Math.round(g.minutes / 60))} hours</small></span></a>`).join('')}</div>`;
       } catch { /* Steam not reachable: leave the section out */ }
+    })();
+    // Music: Spotify top artists, tracks and genres for a chosen period, and what you played lately.
+    (async () => {
+      const box = root.querySelector('[data-spotify]');
+      const sp = window.omSpotify;
+      if (!sp) return;
+      box.hidden = false;
+      const head = `<h2>Music · Spotify <div class="seg" data-range><button data-r="short_term" class="on">4 weeks</button><button data-r="medium_term">6 months</button><button data-r="long_term">All time</button></div></h2>`;
+      if (!sp.signedIn() || !sp.hasScopes('user-top-read', 'user-read-recently-played')) {
+        const again = sp.signedIn();
+        box.innerHTML = `<h2>Music · Spotify</h2><div class="card"><p style="margin:0 0 10px">${again
+          ? "Reconnect Spotify once to let OmniReader see your top artists, top tracks and what you've played recently."
+          : sp.configured() ? 'Connect Spotify to see your top artists, top tracks and what you\'ve played recently.' : 'Set up Spotify in the music player first (the music note button), then come back here.'}</p>
+          ${again || sp.configured() ? `<button class="btn" data-sp-connect>${again ? 'Reconnect' : 'Connect'} Spotify</button>` : ''}</div>`;
+        box.querySelector('[data-sp-connect]')?.addEventListener('click', () => sp.connect());
+        return;
+      }
+      box.innerHTML = head + '<div data-sp>Loading…</div>';
+      const body = box.querySelector('[data-sp]');
+      const ago = t => { const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 60 ? `${Math.max(1, m)}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+      const img = (list, cls = '') => list?.length ? `<img src="${esc(list[list.length > 1 ? 1 : 0].url)}" alt="" loading="lazy">` : `<span class="ph ${cls}"></span>`;
+      let recent = null;
+      async function show(range) {
+        body.innerHTML = '<p class="note">Loading…</p>';
+        try {
+          const [artists, tracks] = await Promise.all([sp.get(`/me/top/artists?time_range=${range}&limit=20`), sp.get(`/me/top/tracks?time_range=${range}&limit=10`)]);
+          recent = recent || await sp.get('/me/player/recently-played?limit=50').catch(() => ({ items: [] }));
+          const genres = {};
+          for (const a of artists.items || []) for (const g of a.genres || []) genres[g] = (genres[g] || 0) + 1;
+          const topGenres = Object.entries(genres).sort((a, b) => b[1] - a[1]).slice(0, 10);
+          const plays = recent.items || [];
+          const recentMin = plays.reduce((a, p) => a + (p.track?.duration_ms || 0), 0) / 60000;
+          const a0 = artists.items?.[0], t0 = tracks.items?.[0];
+          body.innerHTML = !a0 && !t0 ? '<p class="note">Spotify has nothing for this period yet.</p>' : `
+            <div class="tiles">
+              <div class="tile"><span>Top artist</span><b style="font-size:20px">${esc(a0?.name || '—')}</b><small>${esc(a0?.genres?.[0] || '')}</small></div>
+              <div class="tile"><span>Top track</span><b style="font-size:20px">${esc(t0?.name || '—')}</b><small>${esc(t0?.artists?.map(a => a.name).join(', ') || '')}</small></div>
+              <div class="tile"><span>Last ${plays.length} plays</span><b>${time(recentMin * 60)}</b><small>${plays.length ? 'since ' + ago(plays[plays.length - 1].played_at) : 'nothing yet'}</small></div>
+            </div>
+            <div class="artists">${(artists.items || []).slice(0, 12).map((a, i) => `<a href="${esc(a.external_urls?.spotify || '#')}" target="_blank" rel="noopener">${img(a.images)}<b>${i + 1}. ${esc(a.name)}</b><small>${esc((a.genres || []).slice(0, 2).join(', '))}</small></a>`).join('')}</div>
+            ${topGenres.length ? `<h2 style="font-size:15px;margin-top:0">Top genres</h2><div class="chips" style="margin-bottom:18px">${topGenres.map(([g, n]) => `<span>${esc(g)} · ${n}</span>`).join('')}</div>` : ''}
+            <h2 style="font-size:15px">Top tracks</h2>
+            <div class="top music" style="margin-bottom:18px">${(tracks.items || []).map((t, i) => `<a href="${esc(t.external_urls?.spotify || '#')}" target="_blank" rel="noopener"><span class="rank">${i + 1}</span>${img(t.album?.images)}<span><b>${esc(t.name)}</b><small>${esc(t.artists.map(a => a.name).join(', '))} · ${esc(t.album?.name || '')}</small></span></a>`).join('')}</div>
+            ${plays.length ? `<h2 style="font-size:15px">Recently played</h2><div class="top music">${plays.slice(0, 8).map(p => `<a href="${esc(p.track.external_urls?.spotify || '#')}" target="_blank" rel="noopener">${img(p.track.album?.images)}<span><b>${esc(p.track.name)}</b><small>${esc(p.track.artists.map(a => a.name).join(', '))} · ${ago(p.played_at)}</small></span></a>`).join('')}</div>` : ''}`;
+        } catch (error) { body.innerHTML = `<p class="note">Couldn't load Spotify: ${esc(error.message)}</p>`; }
+      }
+      box.querySelector('[data-range]').addEventListener('click', e => {
+        const b = e.target.closest('button'); if (!b) return;
+        for (const x of box.querySelectorAll('[data-range] button')) x.classList.toggle('on', x === b);
+        show(b.dataset.r);
+      });
+      show('short_term');
     })();
     root.addEventListener('click', e => {
       const a = e.target.closest('a[data-link]');
