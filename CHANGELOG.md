@@ -132,3 +132,9 @@ Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
   - Theories, lore and reviews for each show you're watching or have just finished.
   - Openings and endings from shows you're watching, and trailers for your Plan to watch.
   - Videos play in YouTube's own player with your sign-in, so Premium and your history apply.
+
+## Libraries and games
+- **My library:** manga, novels and anime together, with one set of statuses across both: in progress, plan to, completed, on hold and dropped. Each status shows its count. Filter by Everything, Manga & novels or Anime, filter by title, and sort.
+- **My books:** OmniReader's own library, which keeps its collections, favourites and sources.
+- **My shows:** anime only, with the same statuses.
+- **Games:** Steam profile, Steam level, recently played, and all your games by last played, hours or name. Each game has its achievements with unlock dates and how rare each one is. It uses Steam's official Web API with your own free key, which stays on the PC. Your profile's Game details must be public. PlayStation has no public API, so it isn't connected.
