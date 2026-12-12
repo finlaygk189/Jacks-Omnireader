@@ -440,10 +440,16 @@
         <a class="note" href="${esc(web)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:6px;color:var(--muted)">or Stremio Web ↗</a>
         ${imdb && m.format !== 'MOVIE' && related.some(e => e.relationType === 'PREQUEL') ? '<p class="note" style="margin:6px 0 0">Stremio lists every season together; pick this season there.</p>' : ''}`;
       // Tell the Discord status what you've gone to watch (Stremio itself can't tell OmniReader).
-      const watchingNow = () => {
-        const next = (entry?.progress || 0) + 1;
-        const known = m.format !== 'MOVIE' && entry?.status !== 'COMPLETED' && (!m.episodes || next <= m.episodes);
-        window.dispatchEvent(new CustomEvent('omnireader:stremio-watch', { detail: { mediaId: m.id, title: titleOf(m), episode: known ? next : null, minutes: m.duration || 24 } }));
+      // Stremio lists every season together, so if you've finished this one you're most likely on the next TV season.
+      const watchingNow = async () => {
+        const finished = entry?.status === 'COMPLETED' || (m.episodes && (entry?.progress || 0) >= m.episodes);
+        const sequel = finished && related.find(e => e.relationType === 'SEQUEL' && e.node.format === 'TV' && e.node.status !== 'NOT_YET_RELEASED')?.node;
+        const id = sequel ? sequel.id : m.id;
+        const title = sequel ? (sequel.title.english || sequel.title.userPreferred) : titleOf(m);
+        const own = sequel ? (await getList().catch(() => new Map())).get(sequel.id) : entry;
+        const next = (own?.progress || 0) + 1;
+        const known = m.format !== 'MOVIE' && own?.status !== 'COMPLETED' && (sequel || !m.episodes || next <= m.episodes);
+        window.dispatchEvent(new CustomEvent('omnireader:stremio-watch', { detail: { mediaId: id, title, episode: known ? next : null, minutes: m.duration || 24 } }));
       };
       for (const a of stremioBox.querySelectorAll('a')) a.addEventListener('click', watchingNow);
     }).catch(() => {});
