@@ -9,6 +9,9 @@
     calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
     manga: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>',
     youtube: '<path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17"/><path d="m10 15 5-3-5-3z"/>',
+    collection: '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
+    shows: '<rect width="20" height="15" x="2" y="7" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/>',
+    games: '<line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/>',
     stats: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
   };
   const TABS = [
@@ -16,7 +19,10 @@
     { id: 'updates', label: 'Updates', path: '/#/updates', after: '/#manga' },
     { id: 'anime', label: 'Anime', path: '/#/anime', after: '/#manga' },
     { id: 'youtube', label: 'YouTube', path: '/#/youtube', after: '/#/anime' },
-    { id: 'stats', label: 'Stats', path: '/#/stats', after: '/library' },
+    { id: 'collection', label: 'My library', path: '/#/collection', after: '/discover' },
+    { id: 'shows', label: 'My shows', path: '/#/shows', after: '/library' },
+    { id: 'games', label: 'Games', path: '/#/games', after: '/#/shows' },
+    { id: 'stats', label: 'Stats', path: '/#/stats', after: '/#/games' },
     { id: 'calendar', label: 'Calendar', path: '/#/calendar', after: '/#/anime' },
   ];
   const css = document.createElement('style');
@@ -172,6 +178,9 @@
   function applySidebar() {
     const nav = document.querySelector('.sidebar .main-nav');
     if (!nav) return;
+    // OmniReader's own library is "My books"; "My library" is the combined page.
+    const own = nav.querySelector('.nav-item[href="/library"] span');
+    if (own && own.textContent !== 'My books') own.textContent = 'My books';
     const p = sidebarPrefs();
     const items = [...nav.querySelectorAll(':scope > .nav-item')];
     const keys = items.map(navKey);
