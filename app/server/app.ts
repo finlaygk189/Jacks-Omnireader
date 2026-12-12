@@ -16,6 +16,7 @@ import { updatesRoutes } from './updates';
 import { backupRoutes } from './backups';
 import { librarySync } from './library-sync';
 import { steamRoutes } from './steam';
+import { discordRoutes } from './discord';
 import { createRatingsService, preferLiveRating } from './ratings';
 import { groupTitles } from '../shared/title-groups';
 import { createCatalogueService, catalogueNames, shelfNames } from './catalogues';
@@ -386,8 +387,10 @@ export function createApp(options: AppOptions = {}) {
   // Jacks-Omnireader: Anime tab and per-profile stats.
   app.use('/api/anime', animeRoutes(db));
   app.use('/api/stats', statsRoutes(db));
+  const discord = discordRoutes(db, dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)));
+  app.use('/api/discord', discord.router);
   const chapterUpdates = updatesRoutes(db, {
-    getProvider, remember: rememberChapter,
+    getProvider, remember: rememberChapter, onNew: (uid, titleId, chapters) => { void discord.newChapters(uid, titleId, chapters).catch(() => {}); },
     language: (uid, providerId) => readProviders(uid).find((p: any) => p.id === providerId)?.language,
   });
   app.use('/api/updates', chapterUpdates.router);
@@ -401,7 +404,7 @@ export function createApp(options: AppOptions = {}) {
   });
   app.use('/api/anilist-library', alLibrary.router);
   app.use('/api/games', steamRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req))));
-  app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); alLibrary.close(); };
+  app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); alLibrary.close(); discord.close(); };
   app.get('/api/app-update', async (req, res) => {
     res.json({ ...await appUpdater.status(queryString(req, 'refresh') === '1'), canInstall: canManageSources(req.user!.id, req) && !!process.env.OMNIREADER_LAUNCH_TOKEN });
   });

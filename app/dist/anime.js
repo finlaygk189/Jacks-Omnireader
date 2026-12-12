@@ -417,7 +417,7 @@
             if (event.data === YT.PlayerState.PLAYING) {
               const title = player.getVideoData?.().title || '';
               if (title) playing.textContent = `Now playing: ${title}`;
-              window.dispatchEvent(new CustomEvent('omnireader:video-playing'));
+              window.dispatchEvent(new CustomEvent('omnireader:video-playing', { detail: { mediaId: m.id, title: titleOf(m), episode: current?.trailer ? null : (episodeOf(title) ?? current?.episode ?? null) } }));
             }
             if (event.data === YT.PlayerState.ENDED && !current?.trailer) {
               const n = episodeOf(player.getVideoData?.().title) ?? current?.episode;

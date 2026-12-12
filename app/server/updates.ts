@@ -10,6 +10,7 @@ type Deps = {
   getProvider: (id: string) => any;
   language: (uid: string, providerId: string) => string | undefined;
   remember: (chapter: any) => void;
+  onNew?: (uid: string, titleId: string, chapters: any[]) => void;
 };
 const EVERY = 3 * 3600_000;
 const SKIP = new Set(['books', 'local']);
@@ -48,14 +49,16 @@ export function updatesRoutes(db: DB, deps: Deps) {
     const add = db.prepare('INSERT OR IGNORE INTO jacks_updates VALUES(?,?,?,?,?)');
     const read = db.prepare('SELECT 1 FROM reading_history WHERE user_id=? AND chapter_id=?');
     let found = 0;
+    const fresh: any[] = [];
     const now = new Date().toISOString();
     for (const chapter of chapters) {
       const isOld = prevMax != null && Number.isFinite(Number(chapter.number)) && Number(chapter.number) <= prevMax;
       if (seen.run(uid, titleId, chapter.id).changes && !baseline && !isOld && !read.get(uid, chapter.id)) {
         add.run(uid, titleId, chapter.id, JSON.stringify({ id: chapter.id, number: chapter.number, title: chapter.title, publishedAt: chapter.publishedAt, language: chapter.language }), now);
-        found++;
+        found++; fresh.push(chapter);
       }
     }
+    if (fresh.length) try { deps.onNew?.(uid, titleId, fresh); } catch { /* alerts are optional */ }
     return found;
   }
 
