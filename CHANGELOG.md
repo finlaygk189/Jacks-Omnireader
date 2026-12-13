@@ -5,6 +5,7 @@ Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniRead
 ## 2026-12-13
 - **Renamed to Sekai.** New name in the sidebar logo, page titles, installed app, tray icon, notifications and Discord. Start menu, desktop and Start with Windows shortcuts are swapped for Sekai ones on the next tray launch; `OmniReader.vbs` still works. Your library and settings are unchanged.
 - The logo reads **Sekai.** with a capital S.
+- **Rename folder to Sekai.vbs** moves the app folder to `...\Sekai` (flattening the doubled `OmniReader-v3.0.8` folders), restarting Sekai from there.
 - Shortcuts follow the folder: if the Sekai folder is moved or renamed, the tray repoints the Start menu, desktop and Start with Windows shortcuts the next time it starts.
 
 ## 2026-12-11 (night)
