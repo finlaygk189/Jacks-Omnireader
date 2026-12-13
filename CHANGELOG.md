@@ -155,3 +155,5 @@ Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniRead
 - **Stats redesign:** Overview, Reading, Anime, Gaming and Music tabs with even, colour-coded tiles and matching cards. Backups moved to Settings.
 - **Discord + Stremio:** opening a show in Stremio sets your Discord status to Watching it for about an episode's length.
 - **Back and forward buttons** next to the logo in the installed app window (it has no browser toolbar). Alt + ← / → and the mouse's side buttons work too.
+- **Discover:** "Because you read" shelves fill the full width (up to 20 picks each) and their Plan to read buttons line up.
+- **YouTube miniplayer:** choose Pop-up or Miniplayer at the top of the YouTube page. The miniplayer sits in a corner, keeps playing as you move around Sekai, can be dragged, resized (3 sizes) or enlarged, and remembers where you put it. The pop-up has a Miniplayer button too.

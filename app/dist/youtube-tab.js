@@ -38,6 +38,18 @@
     .om-yt-modal iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
     .om-yt-modal .bar{display:flex;gap:12px;align-items:center;margin-top:10px;color:#ddd;font-size:14px}
     .om-yt-modal .bar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .om-yt .mode{display:flex;align-items:center;gap:10px;margin:-6px 0 20px;font-size:13px;color:var(--muted)}
+    .om-yt .seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--border);border-radius:99px}
+    .om-yt .seg button{border:0;background:none;color:var(--muted);font:inherit;font-size:12px;padding:5px 12px;border-radius:99px;cursor:pointer}
+    .om-yt .seg button.on{background:var(--accent-soft);color:var(--accent)}
+    #om-mini{position:fixed;z-index:1005;width:var(--w,420px);background:#000;border-radius:12px;overflow:hidden;box-shadow:0 18px 50px #000a;border:1px solid #ffffff1f}
+    #om-mini .frame{position:relative;aspect-ratio:16/9}
+    #om-mini iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+    #om-mini .bar{display:flex;align-items:center;gap:4px;padding:6px 6px 6px 12px;background:#141518;color:#ddd;font-size:12px;cursor:grab;user-select:none}
+    #om-mini .bar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+    #om-mini .bar button,#om-mini .bar a{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:26px;border:0;border-radius:6px;background:none;color:#bbb;font:inherit;font-size:14px;cursor:pointer;text-decoration:none}
+    #om-mini .bar button:hover,#om-mini .bar a:hover{background:#ffffff1a;color:#fff}
+    #om-mini.dragging .bar{cursor:grabbing}#om-mini.dragging iframe{pointer-events:none}
     .om-yt-modal .bar a,.om-yt-modal .bar button{color:#fff;background:#ffffff1a;border:0;border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;cursor:pointer;text-decoration:none}
   `;
   document.head.appendChild(css);
@@ -58,17 +70,77 @@
   const card = v => `<button class="v" data-v="${esc(v.id)}" data-t="${esc(v.name)}"><span class="th"><img src="https://i.ytimg.com/vi/${esc(v.id)}/hqdefault.jpg" alt="" loading="lazy">${v.length ? `<span class="len">${esc(v.length)}</span>` : ''}</span>
     <b>${esc(v.name)}</b><small>${esc([v.by, v.views, v.when].filter(Boolean).join(' · '))}</small></button>`;
 
-  function play(id, title) {
+  // How videos open: 'popup' (big, centred) or 'mini' (small player that stays while you browse). Saved on this device.
+  const MODE = 'omnireader:yt-player';
+  const mode = () => { try { return localStorage.getItem(MODE) || 'popup'; } catch { return 'popup'; } };
+  const embed = id => `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0&playsinline=1`;
+  const frame = id => `<iframe src="${embed(id)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+
+  function popup(id, title) {
     document.querySelector('.om-yt-modal')?.remove();
     const modal = document.createElement('div');
     modal.className = 'om-yt-modal';
-    modal.innerHTML = `<div class="box"><div class="frame"><iframe src="https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
-      <div class="bar"><b>${esc(title)}</b><a href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener">Open on YouTube ↗</a><button type="button">Close ✕</button></div></div>`;
+    modal.innerHTML = `<div class="box"><div class="frame">${frame(id)}</div>
+      <div class="bar"><b>${esc(title)}</b><button type="button" data-mini>Miniplayer ⧉</button><a href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener">Open on YouTube ↗</a><button type="button" data-close>Close ✕</button></div></div>`;
     const close = () => { modal.remove(); removeEventListener('keydown', onKey); };
     const onKey = e => { if (e.key === 'Escape') close(); };
-    modal.addEventListener('click', e => { if (e.target === modal || e.target.closest('.bar button')) close(); });
+    modal.addEventListener('click', e => {
+      if (e.target.closest('[data-mini]')) { close(); mini(id, title); return; }
+      if (e.target === modal || e.target.closest('[data-close]')) close();
+    });
     addEventListener('keydown', onKey);
     document.body.append(modal);
+  }
+
+  // Miniplayer: stays in the corner (drag it anywhere) and keeps playing as you move around Sekai.
+  const POS = 'omnireader:yt-mini-pos';
+  const SIZES = [340, 420, 560];
+  function mini(id, title) {
+    document.querySelector('.om-yt-modal')?.remove();
+    let box = document.getElementById('om-mini');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'om-mini';
+      document.body.append(box);
+    }
+    let pos = null;
+    try { pos = JSON.parse(localStorage.getItem(POS) || 'null'); } catch { /* */ }
+    const size = pos?.w && SIZES.includes(pos.w) ? pos.w : 420;
+    box.style.setProperty('--w', size + 'px');
+    box.innerHTML = `<div class="bar" title="Drag to move"><b>${esc(title)}</b>
+      <button type="button" data-size title="Change size" aria-label="Change size">⤢</button>
+      <button type="button" data-big title="Bigger view" aria-label="Bigger view">⛶</button>
+      <a href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}" target="_blank" rel="noopener" title="Open on YouTube" aria-label="Open on YouTube">↗</a>
+      <button type="button" data-close title="Close" aria-label="Close">✕</button></div><div class="frame">${frame(id)}</div>`;
+    const place = (x, y) => {
+      const r = box.getBoundingClientRect();
+      x = Math.min(Math.max(8, x), innerWidth - r.width - 8); y = Math.min(Math.max(8, y), innerHeight - r.height - 8);
+      box.style.left = x + 'px'; box.style.top = y + 'px'; box.style.right = box.style.bottom = 'auto';
+      return { x, y };
+    };
+    const save = extra => { try { localStorage.setItem(POS, JSON.stringify({ ...(JSON.parse(localStorage.getItem(POS) || '{}')), ...extra })); } catch { /* */ } };
+    requestAnimationFrame(() => place(pos?.x ?? innerWidth - box.offsetWidth - 24, pos?.y ?? 24));
+    box.querySelector('[data-close]').onclick = () => box.remove();
+    box.querySelector('[data-big]').onclick = () => { box.remove(); popup(id, title); };
+    box.querySelector('[data-size]').onclick = () => {
+      const w = SIZES[(SIZES.indexOf(parseInt(getComputedStyle(box).getPropertyValue('--w')) || 420) + 1) % SIZES.length];
+      box.style.setProperty('--w', w + 'px'); save({ w });
+      requestAnimationFrame(() => { const r = box.getBoundingClientRect(); save(place(r.left, r.top)); });
+    };
+    const bar = box.querySelector('.bar');
+    bar.addEventListener('pointerdown', e => {
+      if (e.target.closest('button,a')) return;
+      const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      box.classList.add('dragging'); bar.setPointerCapture(e.pointerId);
+      const move = ev => place(ev.clientX - dx, ev.clientY - dy);
+      const up = ev => { bar.removeEventListener('pointermove', move); box.classList.remove('dragging'); save(place(ev.clientX - dx, ev.clientY - dy)); };
+      bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up, { once: true });
+    });
+  }
+  addEventListener('resize', () => { const b = document.getElementById('om-mini'); if (b) { const r = b.getBoundingClientRect(); b.style.left = Math.min(r.left, innerWidth - r.width - 8) + 'px'; b.style.top = Math.min(r.top, innerHeight - r.height - 8) + 'px'; } });
+
+  function play(id, title) {
+    if (mode() === 'mini') mini(id, title); else popup(id, title);
     window.dispatchEvent(new CustomEvent('omnireader:video-playing'));
   }
 
@@ -98,9 +170,14 @@
     host.append(root);
     root.innerHTML = `<span class="eyebrow">WATCH</span><h1>YouTube</h1>
       <p class="sub">Picked from what you watch: creators you follow, plus theories, lore, reviews, openings and trailers for the shows on your AniList. Videos play with your YouTube sign-in, so Premium and your watch history apply. (YouTube doesn't let other apps read your personal recommended feed.)</p>
+      <div class="mode">Play videos in <div class="seg" data-mode><button type="button" data-m="popup">Pop-up</button><button type="button" data-m="mini">Miniplayer</button></div></div>
       <section data-channels><div class="head"><h2>Your channels</h2></div>
         <div class="add"><input placeholder="Add a channel: @GrandLineReview or a name" aria-label="Channel to add"><button class="btn" type="button" data-add>Add</button></div><div data-chlist></div></section>
       <div data-shows><p class="note">Finding videos for your shows…</p></div>`;
+    const modeBox = root.querySelector('[data-mode]');
+    const showMode = () => { for (const b of modeBox.children) b.classList.toggle('on', b.dataset.m === mode()); };
+    showMode();
+    modeBox.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; try { localStorage.setItem(MODE, b.dataset.m); } catch { /* */ } showMode(); });
     root.addEventListener('click', e => {
       const v = e.target.closest('[data-v]');
       if (v) play(v.dataset.v, v.dataset.t);

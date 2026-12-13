@@ -433,7 +433,7 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
   // "Because you read X": AniList recommendations for series you've read recently.
   router.get('/recommendations', async (req, res) => {
     const token = tokenFor(connection(req));
-    const data = await cached(`recs:${connection(req)}`, 60 * 60_000, async () => {
+    const data = await cached(`recs2:${connection(req)}`, 60 * 60_000, async () => {
       const viewer = await graph('query{Viewer{id}}', {}, token);
       const list = await graph(`query($userId:Int!){MediaListCollection(userId:$userId,type:MANGA,status_in:[CURRENT,COMPLETED,REPEATING]){lists{entries{
         mediaId updatedAt score media{title{english userPreferred}}}}}}`, { userId: viewer.Viewer.id }, token);
@@ -442,10 +442,10 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
       const picks = entries.sort((a: any, b: any) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 3);
       const shelves = [];
       for (const pick of picks) {
-        const recs = await graph(`query($id:Int){Media(id:$id){recommendations(sort:RATING_DESC,perPage:16){nodes{rating mediaRecommendation{
+        const recs = await graph(`query($id:Int){Media(id:$id){recommendations(sort:RATING_DESC,perPage:25){nodes{rating mediaRecommendation{
           id format countryOfOrigin averageScore title{english userPreferred romaji} coverImage{large} mediaListEntry{status}}}}}}`, { id: pick.mediaId }, token);
         const items = (recs.Media?.recommendations?.nodes || []).map((n: any) => n.mediaRecommendation)
-          .filter((m: any) => m && !mine.has(m.id) && !m.mediaListEntry && ['MANGA', 'NOVEL', 'ONE_SHOT'].includes(m.format)).slice(0, 12);
+          .filter((m: any) => m && !mine.has(m.id) && !m.mediaListEntry && ['MANGA', 'NOVEL', 'ONE_SHOT'].includes(m.format)).slice(0, 20);
         if (items.length) shelves.push({ because: { mediaId: pick.mediaId, title: pick.media.title.english || pick.media.title.userPreferred }, items });
       }
       return shelves;
