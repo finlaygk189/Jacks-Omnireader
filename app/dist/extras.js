@@ -45,7 +45,8 @@
     @media (min-width:1001px){
       :root[data-om-cols] .main-content .book-grid:not(.dashboard .book-grid),
       :root[data-om-cols] .main-content .discovery-grid:not(.discovery-shelf .discovery-grid),
-      :root[data-om-cols] #om-view .book-grid{grid-template-columns:repeat(var(--om-cols),minmax(0,1fr)) !important}
+      :root[data-om-cols] #om-view .book-grid,
+      :root[data-om-cols] #om-view .om-an .grid:not(.cols .grid){grid-template-columns:repeat(var(--om-cols),minmax(0,1fr)) !important}
     }
     .om-accent .sw{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px}
     .om-accent .sw button{width:30px;height:30px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
@@ -296,7 +297,7 @@
 
     // Covers per row
     let cols = 0; try { cols = Number(localStorage.getItem(COLS)) || 0; } catch { /* */ }
-    box.insertAdjacentHTML('afterend', `<div class="om-cols"><b>Covers per row</b> <span class="settings-description">On My library, My books, My shows, search and browse pages. Saved on this device.</span>
+    box.insertAdjacentHTML('afterend', `<div class="om-cols"><b>Covers per row</b> <span class="settings-description">On Anime, My library, My books, My shows, search and browse pages. Saved on this device.</span>
       <div class="row"><input type="range" min="3" max="20" step="1" value="${cols >= 4 ? cols : 3}" aria-label="Covers per row"><output></output>
       <button type="button" class="text-link" data-auto>Automatic</button></div></div>`);
     const cbox = box.nextElementSibling, range = cbox.querySelector('input'), out = cbox.querySelector('output');
