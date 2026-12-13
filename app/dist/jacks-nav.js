@@ -46,6 +46,11 @@
     #om-view > .om-group,.main-content > .om-group{display:flex;width:max-content;max-width:100%}
     .sidebar .main-nav .nav-item.om-more:not(.om-open){display:none}
     .om-more-toggle .om-chev{margin-left:auto;transition:transform .15s}
+    .om-histnav{display:none;position:absolute;top:34px;right:42px;gap:2px}
+    @media (display-mode: standalone) and (min-width: 761px){.app-shell:not(.sidebar-collapsed) .om-histnav{display:flex}}
+    .om-histnav button{width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:7px;background:none;color:var(--subtle);cursor:pointer}
+    .om-histnav button:hover:not(:disabled){background:var(--surface-raised);color:var(--text)}
+    .om-histnav button:disabled{opacity:.35;cursor:default}
     .om-more-toggle.om-open .om-chev{transform:rotate(180deg)}
     .sidebar .main-nav{display:flex;flex-direction:column}
     .sidebar .main-nav .nav-item.om-hidden-item{display:none}
@@ -135,6 +140,22 @@
     sw.addEventListener('click', e => { const a = e.target.closest('a'); if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); go(a.getAttribute('href')); });
     box.prepend(sw);
   }
+  // Back and forward buttons for the installed app window, which has no browser toolbar.
+  function histNav() {
+    const head = document.querySelector('.sidebar .sidebar-header');
+    if (!head) return;
+    let box = head.querySelector(':scope > .om-histnav');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'om-histnav';
+      const arrow = d => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+      box.innerHTML = `<button type="button" data-h="back" title="Back (Alt+Left)" aria-label="Back">${arrow('m15 18-6-6 6-6')}</button><button type="button" data-h="forward" title="Forward (Alt+Right)" aria-label="Forward">${arrow('m9 18 6-6-6-6')}</button>`;
+      box.addEventListener('click', e => { const b = e.target.closest('button'); if (b) history[b.dataset.h](); });
+      head.append(box);
+    }
+    const nav = window.navigation;
+    if (nav && 'canGoBack' in nav) { box.children[0].disabled = !nav.canGoBack; box.children[1].disabled = !nav.canGoForward; }
+  }
   let mounted = null;
   const badges = {};
   function sync() {
@@ -208,13 +229,13 @@
     history[method] = function (...args) { const result = original.apply(this, args); refresh(); return result; };
   }
   // Address-only changes (e.g. Home <-> Manga) don't touch the page, so re-run everything.
-  const refresh = () => queueMicrotask(() => { sync(); homeSwitch(); groupSwitch(); runPageHooks(); applySidebar(); });
+  const refresh = () => queueMicrotask(() => { sync(); homeSwitch(); groupSwitch(); runPageHooks(); applySidebar(); histNav(); });
   window.addEventListener('popstate', refresh);
   window.addEventListener('hashchange', refresh);
   let pending = 0;
   new MutationObserver(() => {
     if (pending) return;
-    pending = requestAnimationFrame(() => { pending = 0; sync(); homeSwitch(); groupSwitch(); runPageHooks(); applySidebar(); });
+    pending = requestAnimationFrame(() => { pending = 0; sync(); homeSwitch(); groupSwitch(); runPageHooks(); applySidebar(); histNav(); });
   }).observe(document.body, { childList: true, subtree: true });
 
   // ---------- Reorder / hide sidebar items (saved on this device) ----------

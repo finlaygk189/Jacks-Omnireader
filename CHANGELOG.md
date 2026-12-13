@@ -154,3 +154,4 @@ Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniRead
 - **Spotify stats:** Stats shows your top artists, tracks and genres (4 weeks, 6 months or all time) and what you've played recently. Reconnect Spotify once to allow it.
 - **Stats redesign:** Overview, Reading, Anime, Gaming and Music tabs with even, colour-coded tiles and matching cards. Backups moved to Settings.
 - **Discord + Stremio:** opening a show in Stremio sets your Discord status to Watching it for about an episode's length.
+- **Back and forward buttons** next to the logo in the installed app window (it has no browser toolbar). Alt + ← / → and the mouse's side buttons work too.
