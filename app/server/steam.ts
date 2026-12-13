@@ -81,6 +81,49 @@ export function steamRoutes(dataDir: string, isLocal: (req: Request) => boolean)
       games, recent: (recent.response?.games || []).map((g: any) => ({ appid: g.appid, name: g.name, recentMinutes: g.playtime_2weeks || 0, minutes: g.playtime_forever || 0 })),
     });
   });
+  // Sekai: Steam friends. Who's online or playing, what they've played lately and the games you share.
+  // Friends with private profiles still show up, just without their games.
+  router.get('/friends', async (_req, res) => {
+    const { steamId } = read();
+    if (!steamId) throw new SteamError('Connect Steam first.', 400);
+    const list = await call('/ISteamUser/GetFriendList/v1/', { steamid: steamId, relationship: 'friend' }).catch((error: any) => {
+      if (error instanceof SteamError && (error.status === 401 || error.status === 403)) return { hidden: true };
+      throw error;
+    });
+    if (list.hidden) { res.json({ hidden: true, friends: [], recent: [], shared: [] }); return; }
+    const ids: string[] = (list.friendslist?.friends || []).map((f: any) => String(f.steamid)).slice(0, 200);
+    const players: any[] = [];
+    for (let i = 0; i < ids.length; i += 100)
+      players.push(...((await call('/ISteamUser/GetPlayerSummaries/v2/', { steamids: ids.slice(i, i + 100).join(',') }, 2 * 60_000)).response?.players || []));
+    const order = (p: any) => (p.gameextrainfo ? 0 : p.personastate > 0 ? 1 : 2);
+    players.sort((a, b) => order(a) - order(b) || (b.lastlogoff || 0) - (a.lastlogoff || 0));
+    const top = players.slice(0, 40);
+    const details = await Promise.all(top.map(async p => {
+      if (p.communityvisibilitystate !== 3) return { recent: [], count: null };
+      const [recent, owned] = await Promise.all([
+        call('/IPlayerService/GetRecentlyPlayedGames/v1/', { steamid: p.steamid, count: 5 }, 15 * 60_000).catch(() => ({ response: {} })),
+        call('/IPlayerService/GetOwnedGames/v1/', { steamid: p.steamid, include_appinfo: 0, include_played_free_games: 1 }, 6 * 3600_000).catch(() => ({ response: {} })),
+      ]);
+      return { recent: recent.response?.games || [], count: owned.response?.game_count ?? null };
+    }));
+    const mine = new Map<number, number>();
+    try { for (const g of (await call('/IPlayerService/GetOwnedGames/v1/', { steamid: steamId, include_appinfo: 1, include_played_free_games: 1 })).response?.games || []) mine.set(g.appid, g.playtime_forever || 0); } catch { /* */ }
+    const friends = top.map((p, i) => ({
+      id: p.steamid, name: p.personaname, avatar: p.avatarmedium || p.avatar, url: p.profileurl,
+      state: p.gameextrainfo ? 'playing' : p.personastate > 0 ? 'online' : 'offline', playing: p.gameextrainfo || null, playingId: p.gameid ? Number(p.gameid) : null,
+      lastOnline: p.lastlogoff ? p.lastlogoff * 1000 : null, private: p.communityvisibilitystate !== 3,
+      games: details[i].count, recentMinutes: details[i].recent.reduce((t: number, g: any) => t + (g.playtime_2weeks || 0), 0),
+    }));
+    const recent = top.flatMap((p, i) => details[i].recent.map((g: any) => ({ who: p.personaname, avatar: p.avatarmedium || p.avatar, appid: g.appid, name: g.name, minutes: g.playtime_2weeks || 0, owned: mine.has(g.appid) })))
+      .sort((a, b) => b.minutes - a.minutes).slice(0, 30);
+    const sharedMap = new Map<number, any>();
+    for (const r of recent) if (r.owned) {
+      const e = sharedMap.get(r.appid) || { appid: r.appid, name: r.name, people: [] as string[], yourMinutes: mine.get(r.appid) || 0 };
+      if (!e.people.includes(r.who)) e.people.push(r.who);
+      sharedMap.set(r.appid, e);
+    }
+    res.json({ hidden: false, total: ids.length, friends, recent, shared: [...sharedMap.values()].sort((a, b) => b.people.length - a.people.length).slice(0, 12) });
+  });
   // Artwork for games whose image lives at a unique address (newer releases): ask the public store.
   const art = new Map<number, string | null>();
   router.get('/art/:appid', async (req, res) => {

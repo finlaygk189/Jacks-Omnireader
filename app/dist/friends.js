@@ -35,15 +35,40 @@
     .om-fr .shared img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:8px;background:var(--surface-raised);margin-bottom:6px}
     .om-fr .shared b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3}
     .om-fr .shared small{display:block;color:var(--muted);margin-top:3px}
+    .om-fr .person .av{position:relative;width:56px;margin:0 auto 8px}
+    .om-fr .person .av img{margin:0}
+    .om-fr .person .av i{position:absolute;right:0;bottom:2px;width:13px;height:13px;border-radius:50%;border:2px solid var(--surface);background:#6b7280}
+    .om-fr .person.online .av i{background:#57cbde}.om-fr .person.playing .av i{background:#90ba3c}
+    .om-fr .person.playing small.st{color:#90ba3c}.om-fr .person.online small.st{color:#57cbde}
+    .om-fr .act .gm{width:92px;height:43px;border-radius:5px;object-fit:cover;flex:none;background:var(--surface-raised)}
+    .om-fr .shared img.gm{aspect-ratio:460/215}
   `;
   document.head.appendChild(css);
 
+  const TAB = 'omnireader:friends-tab';
   async function mount(host) {
-    const root = document.createElement('div');
-    root.className = 'page-enter om-fr';
-    host.append(root);
-    const head = sub => `<div class="page-heading"><div><span class="eyebrow">COMMUNITY</span><h1>Friends</h1><p>${sub}</p></div></div>`;
-    root.innerHTML = head('Loading…');
+    const page = document.createElement('div');
+    page.className = 'page-enter om-fr';
+    host.append(page);
+    let tab = 'anilist';
+    try { tab = localStorage.getItem(TAB) || tab; } catch { /* */ }
+    const show = t => {
+      tab = t; try { localStorage.setItem(TAB, t); } catch { /* */ }
+      page.innerHTML = `<div class="page-heading"><div><span class="eyebrow">COMMUNITY</span><h1>Friends</h1><p data-sub>Loading…</p></div></div>
+        <div class="pill-tabs library-tabs"><button type="button" data-t="anilist" class="${t === 'anilist' ? 'active' : ''}">AniList</button><button type="button" data-t="steam" class="${t === 'steam' ? 'active' : ''}">Steam</button></div><div data-body></div>`;
+      page.querySelector('.pill-tabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b && b.dataset.t !== tab) show(b.dataset.t); });
+      (t === 'steam' ? steam : anilist)(page.querySelector('[data-body]'), text => { const p = page.querySelector('[data-sub]'); if (p) p.textContent = text; });
+    };
+    show(tab);
+    page.addEventListener('click', e => {
+      const a = e.target.closest('a[data-go]');
+      if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault(); window.omViews.go(a.getAttribute('href'));
+    });
+  }
+
+  async function anilist(root, sub) {
+    const head = text => { sub(text); return ''; };
     let data;
     try { data = await api('/api/anilist/friends'); }
     catch (error) { root.innerHTML = head("People you follow on AniList.") + `<p class="err">${esc(error.message)}${/connect/i.test(error.message) ? ' <a href="/settings" style="color:var(--accent)">Open Settings</a>' : ''}</p>`; return; }
@@ -69,11 +94,36 @@
           <img src="${esc(m.cover || '')}" alt="" loading="lazy"><b>${esc(m.title)}</b><small>${esc(m.people.join(', '))}</small><small>You: ${esc(mine(m))}</small></a>`).join('')}</div>`
           : '<p class="note">Nothing in common in their recent activity yet.</p>'}</section>
       </div>`;
-    root.addEventListener('click', e => {
-      const a = e.target.closest('a[data-go]');
-      if (!a || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      e.preventDefault(); window.omViews.go(a.getAttribute('href'));
-    });
+  }
+
+  // Steam: who's online or in a game, what they've played in the last two weeks, and games you both have.
+  async function steam(root, sub) {
+    sub('Your Steam friends: who\'s playing and what they\'ve been into.');
+    root.innerHTML = '<p class="note">Loading…</p>';
+    let data;
+    try {
+      if (!(await api('/api/games/status')).configured) { root.innerHTML = '<div class="empty-state"><h3>Steam isn\'t connected.</h3><p>Connect it on the <a href="/#/games" data-go style="color:var(--accent)">Games</a> page first.</p></div>'; return; }
+      data = await api('/api/games/friends');
+    } catch (error) { root.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+    if (!root.isConnected) return;
+    if (data.hidden) { root.innerHTML = '<div class="empty-state"><h3>Your friends list is private.</h3><p>On Steam, open your profile → Edit Profile → Privacy Settings, and set <b>Friends List</b> to Public. Then come back here.</p></div>'; return; }
+    if (!data.friends.length) { root.innerHTML = '<div class="empty-state"><h3>No Steam friends yet.</h3></div>'; return; }
+    const playingN = data.friends.filter(f => f.state === 'playing').length, onlineN = data.friends.filter(f => f.state !== 'offline').length;
+    sub(`${data.total} Steam friends · ${onlineN} online${playingN ? `, ${playingN} in a game` : ''}.`);
+    const img = id => `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`;
+    const status = f => f.state === 'playing' ? `Playing ${esc(f.playing)}` : f.state === 'online' ? 'Online' : f.lastOnline ? `Online ${ago(f.lastOnline)}` : 'Offline';
+    const hrs = m => m >= 60 ? `${Math.round(m / 6) / 10} h` : `${m} min`;
+    root.innerHTML = `<div class="people">${data.friends.map(f => `<a class="person ${f.state}" href="${esc(f.url)}" target="_blank" rel="noopener"><div class="av"><img src="${esc(f.avatar || '')}" alt=""><i></i></div><b>${esc(f.name)}</b>
+        <small class="st">${status(f)}</small><small>${f.private ? 'Private profile' : `${f.games != null ? num(f.games) + ' games · ' : ''}${hrs(f.recentMinutes)} in 2 weeks`}</small></a>`).join('')}</div>
+      <div class="cols">
+        <section><h2 class="sec">Played in the last two weeks</h2><div class="feed">${data.recent.map(r => `<a class="act" href="/#/games" data-go>
+          <img class="gm" src="${img(r.appid)}" alt="" loading="lazy" data-app-img="${r.appid}"><p><img class="who" src="${esc(r.avatar || '')}" alt=""><b>${esc(r.who)}</b> played <b>${esc(r.name)}</b>
+          ${r.owned ? '<span class="tag">You own it</span>' : ''}<br><small>${hrs(r.minutes)} in the last two weeks</small></p></a>`).join('') || '<p class="note">None of your friends with public profiles have played anything lately.</p>'}</div></section>
+        <section><h2 class="sec">Games you both play</h2>${data.shared.length ? `<div class="shared" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr))">${data.shared.map(g => `<a href="/#/games" data-go>
+          <img class="gm" src="${img(g.appid)}" alt="" loading="lazy" data-app-img="${g.appid}"><b>${esc(g.name)}</b><small>${esc(g.people.join(', '))}</small><small>You: ${hrs(g.yourMinutes)}</small></a>`).join('')}</div>`
+          : '<p class="note">Nothing in common in their recent games yet.</p>'}</section>
+      </div>
+      <p class="note" style="margin-top:20px">Showing your ${data.friends.length} most active friends. Games only show for friends whose Steam profile is public.</p>`;
   }
 
   const register = () => window.omViews.register({ id: 'friends', prefix: '/friends', title: 'Friends', mount });

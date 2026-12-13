@@ -456,7 +456,7 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
   router.get('/wrapped', async (req, res) => {
     const year = z.coerce.number().int().min(2008).max(2100).parse(req.query.year ?? new Date().getFullYear());
     const token = tokenFor(connection(req));
-    const data = await cached(`wrapped:${connection(req)}:${year}`, 3 * 3600_000, async () => {
+    const data = await cached(`wrapped2:${connection(req)}:${year}`, 3 * 3600_000, async () => {
       const viewer = (await graph('query{Viewer{id name avatar{large} siteUrl}}', {}, token)).Viewer;
       const from = Math.floor(Date.UTC(year, 0, 1) / 1000), to = Math.floor(Date.UTC(year + 1, 0, 1) / 1000);
       const acts: any[] = [];
@@ -480,9 +480,16 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
         const e = media.get(m.id); e.count += n;
         const month = new Date(a.createdAt * 1000).getUTCMonth();
         if (anime) { episodes += n; minutes += n * (m.duration || 24); months[month].episodes += n; } else { chapters += n; months[month].chapters += n; }
-        if (/^completed/i.test(a.status)) completed[anime ? 'anime' : 'manga']++;
+        if (/^completed/i.test(a.status)) { completed[anime ? 'anime' : 'manga']++; e.done = { month, total: anime ? m.episodes : m.chapters, duration: m.duration }; }
         if (/^(watched|read)/i.test(a.status) && Number(String(a.progress).match(/^\s*1\b/)?.[0]) === 1) started[anime ? 'anime' : 'manga']++;
         for (const g of m.genres || []) genres[g] = (genres[g] || 0) + Math.max(n, 1);
+      }
+      // Series marked completed in one go (no episode-by-episode activity): count their full length.
+      for (const e of media.values()) if (!e.count && e.done?.total) {
+        e.count = e.done.total;
+        if (e.type === 'ANIME') { episodes += e.count; minutes += e.count * (e.done.duration || 24); months[e.done.month].episodes += e.count; }
+        else { chapters += e.count; months[e.done.month].chapters += e.count; }
+        for (const g of e.genres) genres[g] = (genres[g] || 0) + e.count;
       }
       const list = [...media.values()];
       const top = (type: string) => list.filter(x => x.type === type && x.count).sort((a, b) => b.count - a.count).slice(0, 5);
