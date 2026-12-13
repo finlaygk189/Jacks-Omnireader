@@ -99,6 +99,14 @@ const FILES = ['comic-sources/state/database.mv.db', 'comic-sources/connection.j
 export async function buildExport(dataDir: string, vacuumInto: (file: string) => void) {
   const { readdirSync, statSync } = await import('node:fs');
   const zip = new JSZip();
+  const skipped: string[] = [];
+  // Windows keeps some files locked while Sekai runs (the comic engine's database, logs). Skip those rather than fail.
+  const add = (name: string, full: string) => {
+    try { zip.file(name, readFileSync(full)); }
+    catch (error: any) {
+      if (['EBUSY', 'EPERM', 'EACCES'].includes(error?.code)) skipped.push(name); else throw error;
+    }
+  };
   const tmp = join(dataDir, `export-${Date.now()}.sqlite`);
   try {
     vacuumInto(tmp);
@@ -106,20 +114,22 @@ export async function buildExport(dataDir: string, vacuumInto: (file: string) =>
   } finally { rmSync(tmp, { force: true }); }
   for (const name of readdirSync(dataDir)) {
     const full = join(dataDir, name);
-    if (ROOT_SKIP.test(name) || !statSync(full).isFile()) continue;
-    zip.file(name, readFileSync(full));
+    if (ROOT_SKIP.test(name) || /^export-\d+\.sqlite$/.test(name) || !statSync(full).isFile()) continue;
+    add(name, full);
   }
   const walk = (rel: string) => {
     const full = join(dataDir, rel);
     if (!existsSync(full)) return;
     for (const name of readdirSync(full)) {
       const r = `${rel}/${name}`, f = join(dataDir, r);
-      if (statSync(f).isDirectory()) walk(r); else zip.file(r, readFileSync(f));
+      if (statSync(f).isDirectory()) walk(r); else add(r, f);
     }
   };
   for (const d of DIRS) walk(d);
-  for (const f of FILES) if (existsSync(join(dataDir, f))) zip.file(f, readFileSync(join(dataDir, f)));
-  zip.file('sekai-export.json', JSON.stringify({ version: 1, at: new Date().toISOString() }));
+  for (const f of FILES) if (existsSync(join(dataDir, f))) add(f, join(dataDir, f));
+  // Without its database the comic engine's saved state is half a set: leave it all out and set sources up again on the server.
+  if (skipped.some(name => name.startsWith('comic-sources/'))) zip.remove('comic-sources');
+  zip.file('sekai-export.json', JSON.stringify({ version: 1, at: new Date().toISOString(), skipped }));
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
 }
 
