@@ -42,13 +42,34 @@
     .om-fr .person.playing small.st{color:#90ba3c}.om-fr .person.online small.st{color:#57cbde}
     .om-fr .act .gm{width:92px;height:43px;border-radius:5px;object-fit:cover;flex:none;background:var(--surface-raised)}
     .om-fr .shared img.gm{aspect-ratio:460/215}
+    .om-fr-modal{position:fixed;inset:0;z-index:2500;background:#000a;display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px;overflow:auto}
+    .om-fr-modal .box{width:min(860px,100%);background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:0 24px 70px #000b}
+    .om-fr-modal .top{display:flex;gap:16px;align-items:center;margin-bottom:18px}
+    .om-fr-modal .top img{width:72px;height:72px;border-radius:12px;object-fit:cover}
+    .om-fr-modal .top h2{margin:0 0 4px;font-size:22px}
+    .om-fr-modal .top small{color:var(--muted)}
+    .om-fr-modal .top .acts{margin-left:auto;display:flex;gap:8px}
+    .om-fr-modal .top .acts a,.om-fr-modal .top .acts button{padding:7px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-raised);color:var(--text);font:inherit;font-size:12px;font-weight:600;cursor:pointer;text-decoration:none}
+    .om-fr-modal .tl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:20px}
+    @media(max-width:640px){.om-fr-modal .tl{grid-template-columns:repeat(2,minmax(0,1fr))}.om-fr-modal .top{flex-wrap:wrap}}
+    .om-fr-modal .tl div{padding:12px 14px;border:1px solid var(--border);border-radius:10px}
+    .om-fr-modal .tl b{display:block;font-size:20px}.om-fr-modal .tl span{color:var(--muted);font-size:12px}
+    .om-fr-modal h3{font-size:14px;margin:18px 0 10px}
+    .om-fr-modal .gl{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+    .om-fr-modal .gl div{display:flex;gap:10px;align-items:center;padding:8px;border:1px solid var(--border);border-radius:9px;min-width:0}
+    .om-fr-modal .gl i{font-style:normal;color:var(--subtle);font-weight:700;width:18px;text-align:center;flex:none}
+    .om-fr-modal .gl img{width:92px;height:43px;border-radius:5px;object-fit:cover;flex:none;background:var(--surface-raised)}
+    .om-fr-modal .gl b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .om-fr-modal .gl small{color:var(--muted);font-size:12px}
+    .om-fr-modal .note{color:var(--muted);font-size:13px}
     .om-fr .tabsrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
     .om-fr .tabsrow .pill-tabs{flex:1}
     .om-fr .ordbtn{display:flex;gap:8px;align-items:center}
     .om-fr .ordbtn button{padding:7px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-raised);color:var(--text);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
     .om-fr .ordbtn button:hover{border-color:var(--accent)}
     .om-fr .ordbtn button.on{background:var(--accent);border-color:var(--accent);color:#111}
-    .om-fr .people.editing .person{cursor:default;outline:1px dashed var(--border);position:relative}
+    .om-fr .people.editing .person{cursor:grab;outline:1px dashed var(--border);position:relative;touch-action:none;user-select:none;-webkit-user-drag:none}
+    .om-fr .people.editing .person.dragging{opacity:.45;cursor:grabbing;outline:2px solid var(--accent)}
     .om-fr .people.editing .person img,.om-fr .people.editing .person b{pointer-events:none}
     .om-fr .person .mv{display:none;justify-content:center;gap:6px;margin-top:8px}
     .om-fr .people.editing .person .mv{display:flex}
@@ -95,12 +116,68 @@
       const list = people(); if (!list) return;
       const editing = list.classList.toggle('editing');
       edit.classList.toggle('on', editing);
-      edit.textContent = editing ? 'Done' : 'Edit order';
+      edit.textContent = editing ? 'Done (drag to reorder)' : 'Edit order';
       if (!editing) { order[tab] = [...list.querySelectorAll('.person')].map(p => p.dataset.key); saveOrder(); reset.hidden = false; }
     });
     reset.addEventListener('click', () => { order[tab] = []; saveOrder(); show(tab); });
   }
   const moveButtons = '<div class="mv"><button type="button" data-mv="-1" aria-label="Move left">◀</button><button type="button" data-mv="1" aria-label="Move right">▶</button></div>';
+  // Drag cards (mouse or touch) to reorder while editing; the ◀ ▶ buttons still work too.
+  document.addEventListener('pointerdown', e => {
+    const list = e.target.closest('.om-fr .people.editing');
+    const card = e.target.closest('.person');
+    if (!list || !card || e.target.closest('[data-mv]') || e.button > 0) return;
+    e.preventDefault();
+    card.classList.add('dragging');
+    card.setPointerCapture?.(e.pointerId);
+    let scroll = 0;
+    const timer = setInterval(() => { if (scroll) list.scrollLeft += scroll; }, 16);
+    const move = ev => {
+      const r = list.getBoundingClientRect();
+      scroll = ev.clientX < r.left + 60 ? -12 : ev.clientX > r.right - 60 ? 12 : 0;
+      const over = document.elementsFromPoint(ev.clientX, ev.clientY).find(el => el.classList?.contains('person') && el !== card && el.parentElement === list);
+      if (!over) return;
+      const box = over.getBoundingClientRect();
+      list.insertBefore(card, ev.clientX < box.left + box.width / 2 ? over : over.nextElementSibling);
+    };
+    const up = () => { clearInterval(timer); card.classList.remove('dragging'); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  });
+
+  // Click a Steam friend to see their profile (Ctrl/Cmd-click still opens Steam).
+  document.addEventListener('click', e => {
+    const card = e.target.closest('.om-fr .people:not(.editing) .person[data-steam]');
+    if (!card || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault(); steamProfile(card.dataset.key);
+  });
+  async function steamProfile(id) {
+    document.querySelector('.om-fr-modal')?.remove();
+    const wrap = document.createElement('div');
+    wrap.className = 'om-fr-modal';
+    wrap.innerHTML = '<div class="box"><p class="note">Loading…</p></div>';
+    const close = () => { wrap.remove(); removeEventListener('keydown', key); };
+    const key = e => { if (e.key === 'Escape') close(); };
+    addEventListener('keydown', key);
+    wrap.addEventListener('mousedown', e => { if (e.target === wrap) close(); });
+    document.body.append(wrap);
+    const box = wrap.querySelector('.box');
+    let d;
+    try { d = await api(`/api/games/friend/${id}`); } catch (error) { box.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
+    const h = m => m >= 60 ? `${num(Math.round(m / 60))} h` : `${m} min`;
+    const img = a => `<img src="https://cdn.akamai.steamstatic.com/steam/apps/${a}/header.jpg" alt="" loading="lazy" data-app-img="${a}">`;
+    const list = (games, line, ranked) => `<div class="gl">${games.map((g, i) => `<div>${ranked ? `<i>${i + 1}</i>` : ''}${img(g.appid)}<span style="min-width:0"><b>${esc(g.name)}</b><small>${line(g)}</small></span></div>`).join('')}</div>`;
+    const p = d.player;
+    const status = p.state === 'playing' ? `Playing ${esc(p.playing)}` : p.state === 'online' ? 'Online' : p.lastOnline ? `Online ${ago(p.lastOnline)}` : 'Offline';
+    box.innerHTML = `<div class="top"><img src="${esc(p.avatar || '')}" alt=""><div><h2>${esc(p.name)}</h2><small>${status}${p.level != null ? ` · Steam level ${num(p.level)}` : ''}${p.since ? ` · on Steam since ${new Date(p.since).getFullYear()}` : ''}</small></div>
+        <div class="acts"><a href="${esc(p.url)}" target="_blank" rel="noopener">Steam profile ↗</a><button type="button" data-close>Close</button></div></div>
+      ${d.hidden ? '<p class="note">Their game details are private on Steam, so their games can\'t be shown.</p>' : `
+      <div class="tl"><div><b>${h(d.totals.minutes)}</b><span>played in total</span></div><div><b>${num(d.totals.games)}</b><span>games owned</span></div>
+        <div><b>${num(d.totals.played)}</b><span>games played</span></div><div><b>${num(d.totals.shared)}</b><span>you both own</span></div></div>
+      <h3>Top games</h3>${list(d.top, g => `${h(g.minutes)}${g.yours != null ? ` · You: ${h(g.yours)}` : ''}`, true)}
+      ${d.recent.length ? `<h3>Last two weeks</h3>${list(d.recent, g => `${h(g.recentMinutes)} lately · ${h(g.minutes)} total`)}` : ''}
+      ${d.shared.length ? `<h3>Games you both play</h3>${list(d.shared, g => `Them: ${h(g.minutes)} · You: ${h(g.yours)}`)}` : ''}`}`;
+    box.querySelector('[data-close]').addEventListener('click', close);
+  }
   document.addEventListener('click', e => {
     const list = e.target.closest('.om-fr .people');
     if (!list?.classList.contains('editing')) return;
@@ -162,7 +239,7 @@
     const status = f => f.state === 'playing' ? `Playing ${esc(f.playing)}` : f.state === 'online' ? 'Online' : f.lastOnline ? `Online ${ago(f.lastOnline)}` : 'Offline';
     const hrs = m => m >= 60 ? `${Math.round(m / 6) / 10} h` : `${m} min`;
     const total = m => m == null ? '' : `${num(Math.round(m / 60))} h total`;
-    root.innerHTML = `<div class="people">${data.friends.map(f => `<a class="person ${f.state}" data-key="${esc(f.id)}" href="${esc(f.url)}" target="_blank" rel="noopener"><div class="av"><img src="${esc(f.avatar || '')}" alt=""><i></i></div><b>${esc(f.name)}</b>
+    root.innerHTML = `<div class="people">${data.friends.map(f => `<a class="person ${f.state}" data-steam data-key="${esc(f.id)}" title="See ${esc(f.name)}'s games" href="${esc(f.url)}" target="_blank" rel="noopener"><div class="av"><img src="${esc(f.avatar || '')}" alt=""><i></i></div><b>${esc(f.name)}</b>
         <small class="st">${status(f)}</small>${f.private ? '<small>Private profile</small>' : `<small>${[f.games != null ? num(f.games) + ' games' : '', total(f.totalMinutes)].filter(Boolean).join(' · ') || 'Games hidden'}</small><small>${hrs(f.recentMinutes)} in 2 weeks</small>`}${moveButtons}</a>`).join('')}</div>
       <div class="cols">
         <section><h2 class="sec">Played in the last two weeks</h2><div class="feed">${data.recent.map(r => `<a class="act" href="/#/games" data-go>

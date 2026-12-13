@@ -129,6 +129,33 @@ export function steamRoutes(dataDir: string, isLocal: (req: Request) => boolean)
     }
     res.json({ hidden: false, total: ids.length, friends, recent, shared: [...sharedMap.values()].sort((a, b) => b.people.length - a.people.length).slice(0, 12) });
   });
+  // Sekai: one friend's profile: most played games, recent games, and what you have in common.
+  router.get('/friend/:id', async (req, res) => {
+    const id = z.string().regex(/^\d{17}$/).parse(req.params.id);
+    const { steamId } = read();
+    if (!steamId) throw new SteamError('Connect Steam first.', 400);
+    const [player, owned, recent, level, mineOwned] = await Promise.all([
+      call('/ISteamUser/GetPlayerSummaries/v2/', { steamids: id }, 2 * 60_000),
+      call('/IPlayerService/GetOwnedGames/v1/', { steamid: id, include_appinfo: 1, include_played_free_games: 1 }, 3 * 3600_000).catch(() => ({ response: {} })),
+      call('/IPlayerService/GetRecentlyPlayedGames/v1/', { steamid: id, count: 8 }, 15 * 60_000).catch(() => ({ response: {} })),
+      call('/IPlayerService/GetSteamLevel/v1/', { steamid: id }, 3 * 3600_000).catch(() => ({ response: {} })),
+      call('/IPlayerService/GetOwnedGames/v1/', { steamid: steamId, include_appinfo: 1, include_played_free_games: 1 }).catch(() => ({ response: {} })),
+    ]);
+    const p = player.response?.players?.[0];
+    if (!p) throw new SteamError('Steam profile not found.', 404);
+    const mine = new Map<number, number>((mineOwned.response?.games || []).map((g: any) => [g.appid, g.playtime_forever || 0]));
+    const games = (owned.response?.games || []).map((g: any) => ({ appid: g.appid, name: g.name, minutes: g.playtime_forever || 0, recentMinutes: g.playtime_2weeks || 0, yours: mine.get(g.appid) ?? null }));
+    const played = games.filter((g: any) => g.minutes > 0).sort((a: any, b: any) => b.minutes - a.minutes);
+    res.json({
+      player: { id, name: p.personaname, avatar: p.avatarfull, url: p.profileurl, state: p.gameextrainfo ? 'playing' : p.personastate > 0 ? 'online' : 'offline', playing: p.gameextrainfo || null,
+        lastOnline: p.lastlogoff ? p.lastlogoff * 1000 : null, since: p.timecreated ? p.timecreated * 1000 : null, level: level.response?.player_level ?? null },
+      hidden: !games.length,
+      totals: { games: games.length, played: played.length, minutes: played.reduce((t: number, g: any) => t + g.minutes, 0), shared: games.filter((g: any) => g.yours != null).length },
+      top: played.slice(0, 12),
+      recent: (recent.response?.games || []).map((g: any) => ({ appid: g.appid, name: g.name, recentMinutes: g.playtime_2weeks || 0, minutes: g.playtime_forever || 0, yours: mine.get(g.appid) ?? null })),
+      shared: played.filter((g: any) => g.yours != null).slice(0, 8),
+    });
+  });
   // Artwork for games whose image lives at a unique address (newer releases): ask the public store.
   const art = new Map<number, string | null>();
   router.get('/art/:appid', async (req, res) => {
