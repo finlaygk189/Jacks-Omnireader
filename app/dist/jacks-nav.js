@@ -170,12 +170,12 @@
     host.replaceChildren();
     if (view) {
       mounted = { key, view };
-      document.title = `${view.title} — OmniReader`;
+      document.title = `${view.title} — Sekai`;
       window.scrollTo(0, 0);
       try { view.mount(host, path.slice(view.prefix.length).replace(/^\//, ''), new URLSearchParams(search)); }
       catch (error) { host.textContent = 'This page failed to load: ' + error.message; console.error(error); }
-    } else if (/— OmniReader$/.test(document.title) && document.title !== 'OmniReader — Your stories, in one place') {
-      document.title = 'OmniReader — Your stories, in one place';
+    } else if (/— Sekai$/.test(document.title) && document.title !== 'Sekai — Your stories, in one place') {
+      document.title = 'Sekai — Your stories, in one place';
     }
   }
 

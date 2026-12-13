@@ -92,7 +92,7 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
         details: show ? current.title.slice(0, 120) : current.kind === 'watching' ? 'Watching anime' : 'Reading manga',
         ...(show && current.detail ? { state: current.detail.slice(0, 120) } : {}),
         timestamps: { start: Math.floor(current.since / 1000) },
-        assets: { large_image: image || 'omnireader', large_text: show ? current.title.slice(0, 120) : 'OmniReader' },
+        assets: { large_image: image || 'omnireader', large_text: show ? current.title.slice(0, 120) : 'Sekai' },
         ...(show && link ? { buttons: [{ label: 'View on AniList', url: link }] } : {}),
       };
     }
@@ -112,7 +112,7 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
     const s = read();
     if (!s.webhook) return false;
     const r = await fetch(s.webhook + '?wait=true', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10_000),
-      body: JSON.stringify({ username: 'OmniReader', embeds: [{ title: content.title.slice(0, 250), description: content.description?.slice(0, 1000), url: content.url,
+      body: JSON.stringify({ username: 'Sekai', embeds: [{ title: content.title.slice(0, 250), description: content.description?.slice(0, 1000), url: content.url,
         color: 0x3db4f2, ...(content.image && /^https:\/\//.test(content.image) ? { thumbnail: { url: content.image } } : {}) }] }) }).catch(() => null);
     return !!r?.ok;
   }
@@ -168,7 +168,7 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
   });
   router.post('/test', async (req, res) => {
     if (!isLocal(req)) { res.status(403).json({ error: { message: 'Test from the PC.' } }); return; }
-    res.json({ ok: await post({ title: '✅ OmniReader is connected', description: 'New chapters and episodes will be posted here.' }) });
+    res.json({ ok: await post({ title: '✅ Sekai is connected', description: 'New chapters and episodes will be posted here.' }) });
   });
   // Heartbeat from whichever device is reading or watching (PC, phone, laptop).
   router.post('/activity', async (req, res) => {

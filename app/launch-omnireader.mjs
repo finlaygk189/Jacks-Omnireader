@@ -85,12 +85,12 @@ try {
         if (running.version !== version) {
           const state = JSON.parse(readFileSync(stateFile, 'utf8'));
           if (state.port !== port || !/^[a-f0-9]{64}$/.test(state.token))
-            throw new Error('Stop the older OmniReader copy before updating.');
+            throw new Error('Stop the older Sekai copy before updating.');
           const stopped = await fetch(`${origin(port)}/local-launcher/stop`, {
             method: 'POST',
             headers: { 'X-OmniReader-Launch': state.token },
           });
-          if (!stopped.ok) throw new Error('Stop the older OmniReader copy before updating.');
+          if (!stopped.ok) throw new Error('Stop the older Sekai copy before updating.');
           for (let i = 0; i < 40 && (await runningInstance(port)); i++)
             await new Promise((r) => setTimeout(r, 100));
           if (await runningInstance(port))
@@ -183,7 +183,7 @@ try {
       }
       if (!ready) {
         child.kill();
-        throw new Error('OmniReader could not start.');
+        throw new Error('Sekai could not start.');
       }
       writeFileSync(stateFile, JSON.stringify({ port, token }), { mode: 0o600 });
       browser(origin(port));
@@ -201,7 +201,7 @@ try {
       'wscript.exe',
       [
         join(root, 'scripts', 'launcher-error.vbs'),
-        `OmniReader could not start or stop. See ${logFile} for details.`,
+        `Sekai could not start or stop. See ${logFile} for details.`,
       ],
       { stdio: 'ignore', windowsHide: true },
     );

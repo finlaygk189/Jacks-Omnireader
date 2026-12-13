@@ -334,7 +334,7 @@ export function createApp(options: AppOptions = {}) {
           .json({
             error: {
               code: 'CSRF',
-              message: 'This request did not come from OmniReader. Reload the page and try again.',
+              message: 'This request did not come from Sekai. Reload the page and try again.',
             },
           });
         return;
@@ -434,7 +434,7 @@ export function createApp(options: AppOptions = {}) {
   });
   app.get('/api/phone-access', async (req, res) => {
     const phone = app.locals.phoneAccess as PhoneAccess | undefined;
-    if (!phone) throw new HttpError(503, 'Phone Access is available when running OmniReader locally.');
+    if (!phone) throw new HttpError(503, 'Phone Access is available when running Sekai locally.');
     const canManage = canManageSources(req.user!.id,req) && phone.isLocalControl(req);
     res.json({ ...await phone.status(), canManage });
   });

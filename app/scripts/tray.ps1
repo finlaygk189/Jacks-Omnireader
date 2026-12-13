@@ -1,7 +1,7 @@
 # Jacks-Omnireader: system tray icon.
-# Starts OmniReader in the background and gives it a tray icon (next to the clock) with
-# Open, Restart, Stop and "Start with Windows". The icon is coloured while OmniReader is
-# running and grey while it's stopped. Launched by "OmniReader.vbs" in the main folder.
+# Starts Sekai in the background and gives it a tray icon (next to the clock) with
+# Open, Restart, Stop and "Start with Windows". The icon is coloured while Sekai is
+# running and grey while it's stopped. Launched by "Sekai.vbs" in the main folder.
 param([switch]$Background)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -14,10 +14,10 @@ if (Test-Path (Join-Path $app 'packaged.json')) { $homeFolder = Split-Path $app 
 $data = Join-Path $homeFolder 'data'
 $stateFile = Join-Path $data 'launcher-state.json'
 $startScript = Join-Path $PSScriptRoot 'start-windows.ps1'
-$launcherVbs = Join-Path $homeFolder 'OmniReader.vbs'
+$launcherVbs = Join-Path $homeFolder 'Sekai.vbs'
 $iconOn = Join-Path $app 'dist\icons\omnireader.ico'
 $iconOff = Join-Path $app 'dist\icons\omnireader-stopped.ico'
-$startupLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'OmniReader.lnk'
+$startupLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'Sekai.lnk'
 
 function Write-Log([string]$message) {
     try {
@@ -98,7 +98,7 @@ function New-Shortcut([string]$path, [string]$arguments) {
     $link.Arguments = "`"$launcherVbs`" $arguments".Trim()
     $link.WorkingDirectory = $homeFolder
     $link.IconLocation = "$iconOn,0"
-    $link.Description = 'OmniReader'
+    $link.Description = 'Sekai'
     $link.Save()
 }
 function Set-StartWithWindows([bool]$on) {
@@ -106,14 +106,25 @@ function Set-StartWithWindows([bool]$on) {
     elseif (Test-Path -LiteralPath $startupLink) { Remove-Item -LiteralPath $startupLink -Force }
 }
 # A Start menu entry and a desktop shortcut, made once on first run.
+# The app was renamed from OmniReader to Sekai: old shortcuts are swapped for new ones once.
 function Add-Shortcuts {
     $marker = Join-Path $data 'tray-shortcuts-created'
-    if (Test-Path -LiteralPath $marker) { return }
+    $renamed = Join-Path $data 'tray-shortcuts-sekai'
+    if (Test-Path -LiteralPath $renamed) { return }
     try {
-        New-Shortcut (Join-Path ([Environment]::GetFolderPath('Programs')) 'OmniReader.lnk') ''
-        New-Shortcut (Join-Path ([Environment]::GetFolderPath('Desktop')) 'OmniReader.lnk') ''
+        $firstRun = -not (Test-Path -LiteralPath $marker)
+        foreach ($folder in 'Programs', 'Desktop') {
+            $dir = [Environment]::GetFolderPath($folder)
+            $old = Join-Path $dir 'OmniReader.lnk'
+            $had = Test-Path -LiteralPath $old
+            if ($had) { Remove-Item -LiteralPath $old -Force }
+            if ($firstRun -or $had) { New-Shortcut (Join-Path $dir 'Sekai.lnk') '' }
+        }
+        $oldStartup = Join-Path ([Environment]::GetFolderPath('Startup')) 'OmniReader.lnk'
+        if (Test-Path -LiteralPath $oldStartup) { Remove-Item -LiteralPath $oldStartup -Force; Set-StartWithWindows $true }
         New-Item -ItemType Directory -Path $data -Force | Out-Null
         Set-Content -LiteralPath $marker -Value (Get-Date -Format s)
+        Set-Content -LiteralPath $renamed -Value (Get-Date -Format s)
     } catch { Write-Log "Shortcuts: $($_.Exception.Message)" }
 }
 
@@ -121,7 +132,7 @@ function Add-Shortcuts {
 $created = $false
 $mutex = New-Object Threading.Mutex($true, 'Local\JacksOmniReaderTray', [ref]$created)
 if (-not $created) {
-    # The tray is already running: just open (or start) OmniReader.
+    # The tray is already running: just open (or start) Sekai.
     if (-not $Background) {
         $port = Test-Reader
         if ($port) { Start-Process "http://127.0.0.1:$port/" } else { [void](Invoke-Launcher '' $true) }
@@ -135,13 +146,13 @@ try {
     $script:restartNotice = $false; $script:wasRunning = $null; $script:startedAt = Get-Date
     $tray = New-Object System.Windows.Forms.NotifyIcon
     $tray.Icon = New-Object System.Drawing.Icon $iconOff
-    $tray.Text = 'OmniReader'
+    $tray.Text = 'Sekai'
     $tray.Visible = $true
 
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
-    $title = $menu.Items.Add('OmniReader'); $title.Enabled = $false
+    $title = $menu.Items.Add('Sekai'); $title.Enabled = $false
     [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-    $openItem = $menu.Items.Add('Open OmniReader')
+    $openItem = $menu.Items.Add('Open Sekai')
     $openItem.Font = New-Object System.Drawing.Font($openItem.Font, [System.Drawing.FontStyle]::Bold)
     $startItem = $menu.Items.Add('Start')
     $restartItem = $menu.Items.Add('Restart')
@@ -151,9 +162,9 @@ try {
     $bootItem.CheckOnClick = $true
     $bootItem.Checked = Test-Path -LiteralPath $startupLink
     [void]$menu.Items.Add($bootItem)
-    $folderItem = $menu.Items.Add('Open OmniReader folder')
+    $folderItem = $menu.Items.Add('Open Sekai folder')
     [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-    $exitItem = $menu.Items.Add('Exit (stop OmniReader)')
+    $exitItem = $menu.Items.Add('Exit (stop Sekai)')
     $tray.ContextMenuStrip = $menu
 
     function Update-Status {
@@ -161,8 +172,8 @@ try {
         $running = [bool]$port
         if ($running) { $script:starting = $false }
         $label = if ($script:stopping) { 'stopping...' } elseif ($script:starting) { 'starting...' } elseif ($running) { "running on port $port" } else { 'stopped' }
-        $title.Text = "OmniReader: $label"
-        $tray.Text = "OmniReader: $label"
+        $title.Text = "Sekai: $label"
+        $tray.Text = "Sekai: $label"
         $openItem.Enabled = -not $script:stopping
         $startItem.Enabled = -not $running -and -not $script:starting -and -not $script:stopping
         $restartItem.Enabled = $running -and -not $script:stopping
@@ -171,7 +182,7 @@ try {
             $tray.Icon.Dispose()
             $tray.Icon = New-Object System.Drawing.Icon $(if ($running) { $iconOn } else { $iconOff })
             if ($running -and $script:wasRunning -eq $false) {
-                $tray.ShowBalloonTip(3000, 'OmniReader', $(if ($script:restartNotice) { 'Restarted and ready.' } else { 'Running. Right-click this icon for options.' }), 'Info')
+                $tray.ShowBalloonTip(3000, 'Sekai', $(if ($script:restartNotice) { 'Restarted and ready.' } else { 'Running. Right-click this icon for options.' }), 'Info')
                 $script:restartNotice = $false
             }
             $script:wasRunning = $running
@@ -188,7 +199,7 @@ try {
     $stopItem.add_Click({ Stop-Reader })
     $bootItem.add_Click({
         try { Set-StartWithWindows $bootItem.Checked }
-        catch { $bootItem.Checked = -not $bootItem.Checked; [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'OmniReader') | Out-Null }
+        catch { $bootItem.Checked = -not $bootItem.Checked; [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Sekai') | Out-Null }
     })
     $folderItem.add_Click({ Start-Process explorer.exe "`"$homeFolder`"" })
     $exitItem.add_Click({
@@ -204,6 +215,7 @@ try {
     $timer.Start()
 
     Add-Shortcuts
+    $bootItem.Checked = Test-Path -LiteralPath $startupLink
     Update-Status
     if (Test-Reader) { if (-not $Background) { Open-Reader } }
     else { Start-Reader (-not $Background) }
@@ -211,7 +223,7 @@ try {
     [System.Windows.Forms.Application]::Run()
 } catch {
     Write-Log $_.Exception.Message
-    [System.Windows.Forms.MessageBox]::Show("The OmniReader tray icon stopped: $($_.Exception.Message)", 'OmniReader') | Out-Null
+    [System.Windows.Forms.MessageBox]::Show("The Sekai tray icon stopped: $($_.Exception.Message)", 'Sekai') | Out-Null
 } finally {
     if ($tray) { $tray.Visible = $false; $tray.Dispose() }
     $mutex.ReleaseMutex()

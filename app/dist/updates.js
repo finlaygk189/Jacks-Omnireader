@@ -41,7 +41,7 @@
       window.omViews.badge('updates', unread);
       const notified = Number(localStorage.getItem(ALERTS + ':count') || 0);
       if (unread > notified && localStorage.getItem(ALERTS) === 'on' && 'Notification' in window && Notification.permission === 'granted') {
-        const n = new Notification('OmniReader: new chapters', { body: `${unread} new chapter${unread === 1 ? '' : 's'} in your library`, icon: '/icons/icon-192.png', tag: 'omnireader-updates' });
+        const n = new Notification('Sekai: new chapters', { body: `${unread} new chapter${unread === 1 ? '' : 's'} in your library`, icon: '/icons/icon-192.png', tag: 'omnireader-updates' });
         n.onclick = () => { window.focus(); go('/updates'); n.close(); };
       }
       localStorage.setItem(ALERTS + ':count', String(unread));
@@ -73,7 +73,7 @@
         groups.get(day).push(item);
       }
       root.innerHTML = `<span class="eyebrow">YOUR LIBRARY</span><h1>Updates</h1>
-        <p class="sub">${data.checking ? `Checking your series for new chapters… ${data.progress.done}/${data.progress.total}` : data.lastCheck ? `Last checked ${ago(data.lastCheck)}. Checks run every 3 hours while OmniReader is running.` : 'The first check runs a couple of minutes after OmniReader starts.'}
+        <p class="sub">${data.checking ? `Checking your series for new chapters… ${data.progress.done}/${data.progress.total}` : data.lastCheck ? `Last checked ${ago(data.lastCheck)}. Checks run every 3 hours while Sekai is running.` : 'The first check runs a couple of minutes after Sekai starts.'}
         ${data.lastError ? ` ${esc(data.lastError)}.` : ''}</p>
         <div class="bar"><button class="btn" data-check ${data.checking ? 'disabled' : ''}>↻ Check now</button>
           <button class="btn" data-alerts>${alertsOn() ? '🔔 Desktop alerts on' : '🔕 Turn on desktop alerts'}</button></div>
@@ -88,7 +88,7 @@
         if (!('Notification' in window)) { alert('This browser does not support desktop alerts.'); return; }
         const permission = await Notification.requestPermission();
         localStorage.setItem(ALERTS, permission === 'granted' ? 'on' : 'off');
-        if (permission === 'granted') new Notification('OmniReader', { body: "You'll get an alert when new chapters come out.", icon: '/icons/icon-192.png' });
+        if (permission === 'granted') new Notification('Sekai', { body: "You'll get an alert when new chapters come out.", icon: '/icons/icon-192.png' });
         draw();
       });
       if (data.checking) setTimeout(() => { if (root.isConnected) draw(); }, 4000);

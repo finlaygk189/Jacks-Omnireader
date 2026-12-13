@@ -20,7 +20,7 @@ function Show-Status([string]$message) {
         Add-Type -AssemblyName System.Windows.Forms
         Add-Type -AssemblyName System.Drawing
         $script:window = New-Object System.Windows.Forms.Form
-        $script:window.Text = 'OmniReader'
+        $script:window.Text = 'Sekai'
         $script:window.ClientSize = New-Object System.Drawing.Size(430, 110)
         $script:window.StartPosition = 'CenterScreen'
         $script:window.FormBorderStyle = 'FixedDialog'
@@ -32,7 +32,7 @@ function Show-Status([string]$message) {
     }
     $script:label.Text = $message
     [System.Windows.Forms.Application]::DoEvents()
-    if (-not $script:window.Visible) { throw 'Setup cancelled. Open Start OmniReader to try again.' }
+    if (-not $script:window.Visible) { throw 'Setup cancelled. Open Sekai to try again.' }
 }
 try {
     # Stop never downloads or installs anything.
@@ -49,15 +49,15 @@ try {
     }
     if ($node -eq $privateNode -and -not (Test-PrivateNode)) {
         if ($Stop) { exit 0 }
-        if (-not [Environment]::Is64BitOperatingSystem) { throw 'OmniReader needs 64-bit Windows.' }
-        Show-Status "Getting OmniReader ready.`r`nFirst launch needs an internet connection."
+        if (-not [Environment]::Is64BitOperatingSystem) { throw 'Sekai needs 64-bit Windows.' }
+        Show-Status "Getting Sekai ready.`r`nFirst launch needs an internet connection."
         New-Item -ItemType Directory -Path $cache -Force | Out-Null
         $timer = [Diagnostics.Stopwatch]::StartNew()
         while ($null -eq $lock) {
             try { $lock = [IO.File]::Open((Join-Path $cache 'setup.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
             catch [IO.IOException] {
                 if ($timer.Elapsed.TotalMinutes -gt 5) { throw 'Another setup is still running. Close it and try again.' }
-                Show-Status "Waiting for OmniReader setup...`r`nYou only need to open Start once."
+                Show-Status "Waiting for Sekai setup...`r`nYou only need to open Start once."
                 Start-Sleep -Milliseconds 200
             }
         }
@@ -78,7 +78,7 @@ try {
                 $task.GetAwaiter().GetResult() | Out-Null
             } finally { $client.Dispose() }
             if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $archiveHash) { throw 'The runtime download could not be verified. Try Start again.' }
-            Show-Status 'Preparing OmniReader...'
+            Show-Status 'Preparing Sekai...'
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [IO.Compression.ZipFile]::ExtractToDirectory($archive, $temporary)
             $extracted = Join-Path $temporary 'node-v24.22.2-win-x64'
@@ -104,7 +104,7 @@ try {
     New-Item -ItemType Directory -Path (Join-Path $homeFolder 'data') -Force | Out-Null
     Add-Content -LiteralPath (Join-Path $homeFolder 'data/launcher.log') -Value $message
     Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.MessageBox]::Show($message, 'OmniReader') | Out-Null
+    [System.Windows.Forms.MessageBox]::Show($message, 'Sekai') | Out-Null
     exit 1
 } finally {
     if ($lock) { $lock.Dispose() }

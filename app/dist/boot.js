@@ -3,7 +3,7 @@
   function report(detail) {
     var status = document.getElementById('startup-status');
     if (!status) return;
-    status.querySelector('h1').textContent = 'OmniReader could not finish opening';
+    status.querySelector('h1').textContent = 'Sekai could not finish opening';
     document.getElementById('startup-message').textContent = 'The phone reached your PC, but the reader did not start.';
     document.getElementById('startup-help').hidden = false;
     document.getElementById('startup-detail').textContent = detail;

@@ -1,6 +1,9 @@
 # Changelog
 
-Changes in Jacks-Omnireader, newest first. The base is OmniReader 3.0.8.
+Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
+
+## 2026-12-13
+- **Renamed to Sekai.** New name in the sidebar logo, page titles, installed app, tray icon, notifications and Discord. Start menu, desktop and Start with Windows shortcuts are swapped for Sekai ones on the next tray launch; `OmniReader.vbs` still works. Your library and settings are unchanged.
 
 ## 2026-12-11 (night)
 

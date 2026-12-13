@@ -286,7 +286,7 @@
     if (!root.isConnected) return;
     const m = data.media;
     let entry = data.entry;
-    document.title = `${titleOf(m)} — OmniReader`;
+    document.title = `${titleOf(m)} — Sekai`;
     const alt = [m.title.romaji, m.title.native].filter(t => t && t !== titleOf(m)).join(' · ');
     const studio = m.studios?.nodes?.map(s => s.name).join(', ');
     const year = m.startDate?.year;
@@ -314,7 +314,7 @@
           <div class="ep" data-n="${e.n ?? ''}"><a href="${esc(e.url)}" target="_blank" rel="noopener"><img src="${esc(e.thumbnail)}" alt="" loading="lazy"><p>${esc(e.title)}</p></a>
           ${e.n ? `<button class="tick" title="Mark watched up to here">✓</button>` : ''}</div>`).join('')}</div></section>` : ''}
         ${m.description ? `<section><h2 style="margin-bottom:10px">About</h2><p class="desc">${esc(cleanDesc(m.description))}</p></section>` : ''}
-        ${manga.length ? `<section><div class="head"><h2>Read it</h2><span class="note">Opens in OmniReader</span></div><div class="grid">${manga.slice(0, 6).map(e => `
+        ${manga.length ? `<section><div class="head"><h2>Read it</h2><span class="note">Opens in Sekai</span></div><div class="grid">${manga.slice(0, 6).map(e => `
           <a class="card" href="/open/anilist/${e.node.id}?q=${encodeURIComponent(e.node.title.english || e.node.title.userPreferred)}${e.node.format === 'NOVEL' ? '&format=novel' : ''}" data-manga="${e.node.id}"><span class="cv"><img src="${esc(e.node.coverImage?.large)}" alt="" loading="lazy"><span class="chip">${esc(e.node.format === 'NOVEL' ? 'NOVEL' : 'MANGA')}</span></span>
           <h3>${esc(e.node.title.english || e.node.title.userPreferred)}</h3><p>${esc(e.relationType === 'SOURCE' ? 'Original story' : e.relationType.replace(/_/g, ' ').toLowerCase())}</p></a>`).join('')}</div></section>` : ''}
         ${related.length ? `<section><div class="head"><h2>Related anime</h2></div><div class="grid">${related.map(e => `
@@ -353,7 +353,7 @@
         : 'Check where the last episode ended, then pick up from the next chapter.';
       handoff.innerHTML = `<h3>Finished the anime? Keep going</h3>
         <a class="hand" href="/open/anilist/${n.id}?q=${encodeURIComponent(name)}${n.format === 'NOVEL' ? '&format=novel' : ''}" data-manga="${n.id}">
-          <img src="${esc(n.coverImage?.large || '')}" alt=""><span><b>${esc(name)}</b><br><span class="note">${n.format === 'NOVEL' ? 'Light novel' : 'Manga'} · opens in OmniReader</span></span></a>
+          <img src="${esc(n.coverImage?.large || '')}" alt=""><span><b>${esc(name)}</b><br><span class="note">${n.format === 'NOVEL' ? 'Light novel' : 'Manga'} · opens in Sekai</span></span></a>
         <p class="note" style="margin:10px 0 0">${esc(guide)}</p>`;
     };
     const draw = () => {

@@ -262,7 +262,7 @@
     try { list = await candidates(p, titles); }
     catch (e) {
       tried.delete(key);
-      setStatus(`${PROVIDER_LABEL[p]} search failed: ${e.message}${p === 'youtube' && /404|not found/i.test(e.message) ? '. Restart OmniReader to turn on YouTube search.' : ''}`);
+      setStatus(`${PROVIDER_LABEL[p]} search failed: ${e.message}${p === 'youtube' && /404|not found/i.test(e.message) ? '. Restart Sekai to turn on YouTube search.' : ''}`);
       return;
     }
     if (st.titleId !== id || provider() !== p) return;
@@ -706,7 +706,7 @@
       <li>Tick <b>Web API</b>, save, then copy the <b>Client ID</b>.</li></ol>
       <input type="text" data-k="clientId" placeholder="Spotify Client ID" value="${esc(cfg.clientId)}">
       <div class="row"><button data-a="connect">Connect Spotify</button></div>
-      <p>Open OmniReader at <code>${esc(location.origin)}</code> when connecting, the same address as the redirect URI. Or choose YouTube above, which needs no account.</p>`;
+      <p>Open Sekai at <code>${esc(location.origin)}</code> when connecting, the same address as the redirect URI. Or choose YouTube above, which needs no account.</p>`;
       panel.innerHTML = h; return;
     }
     if (p === 'youtube') h += `<p>Plays in a small YouTube player in the bottom-left corner. With YouTube Premium, sign in at youtube.com in this browser and it plays without ads. Some videos can't be played outside YouTube; those are skipped.</p>`;

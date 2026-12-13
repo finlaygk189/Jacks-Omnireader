@@ -1,6 +1,6 @@
 {
-  "id": "/", "name": "OmniReader", "short_name": "OmniReader",
-  "description": "Your stories, in one place. Read comics and novels online and offline.",
+  "id": "/", "name": "Sekai", "short_name": "Sekai",
+  "description": "Your world of stories, in one place. Read comics and novels online and offline.",
   "start_url": "/", "scope": "/", "display": "standalone", "orientation": "any",
   "background_color": "#111214", "theme_color": "#111214", "lang": "en",
   "categories": ["books", "entertainment"],

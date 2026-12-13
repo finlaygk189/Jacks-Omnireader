@@ -79,7 +79,7 @@
       box.innerHTML = `<h2>Discord</h2>
         <h3>Status on your profile</h3>
         <p class="settings-description">Shows what you're reading or watching on your Discord profile, through the Discord app on this PC (works when you read on your phone too).</p>
-        <ol><li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a> → <b>New Application</b>, name it <b>OmniReader</b> (that name is what your profile shows).</li>
+        <ol><li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a> → <b>New Application</b>, name it <b>Sekai</b> (that name is what your profile shows).</li>
           <li>Copy its <b>Application ID</b> and paste it here.</li></ol>
         <div class="row"><input type="text" data-app placeholder="Application ID" value="${esc(x.appId)}"></div>
         <div class="row"><label class="ck"><input type="checkbox" data-presence ${x.presence ? 'checked' : ''}> Show my status</label>

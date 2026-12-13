@@ -1,5 +1,5 @@
-' Jacks-Omnireader: opens OmniReader with its tray icon (next to the clock).
-' Double-click to start OmniReader and open it. Add /background to start without opening
+' Old name for Sekai.vbs, kept so existing shortcuts still work. Opens Sekai with its tray icon (next to the clock).
+' Double-click to start Sekai and open it. Add /background to start without opening
 ' a browser window (used by "Start with Windows").
 Option Explicit
 Dim shell, files, folder, script, command, extra
@@ -14,4 +14,4 @@ End If
 command = "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & script & """" & extra
 On Error Resume Next
 shell.Run command, 0, False
-If Err.Number <> 0 Then MsgBox "OmniReader could not open Windows PowerShell. Check Windows Security or your administrator's app restrictions.", 48, "OmniReader"
+If Err.Number <> 0 Then MsgBox "Sekai could not open Windows PowerShell. Check Windows Security or your administrator's app restrictions.", 48, "Sekai"

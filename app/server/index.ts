@@ -50,7 +50,7 @@ const phone = new PhoneAccess(app, resolve(process.env.DATA_DIR || './data'), po
 app.locals.phoneAccess = phone;
 const server = app.listen(port, host, () =>
   console.log(
-    `OmniReader listening on port ${port} (${production ? 'production' : 'development'})`,
+    `Sekai listening on port ${port} (${production ? 'production' : 'development'})`,
   ),
 );
 await phone.start();

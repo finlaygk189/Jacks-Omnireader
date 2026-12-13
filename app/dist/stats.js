@@ -196,7 +196,7 @@
       <div data-panel="anime" hidden>
         <div class="tiles" data-anime-tiles>
           <div class="tile c-anime"><span>Episodes watched</span><b>${num(stats.anime.episodes)}</b><small>${plural(stats.anime.titles, 'show')}</small></div>
-          <div class="tile c-anime"><span>Time watching</span><b>${time(stats.anime.minutes * 60)}</b><small>tracked by OmniReader</small></div>
+          <div class="tile c-anime"><span>Time watching</span><b>${time(stats.anime.minutes * 60)}</b><small>tracked by Sekai</small></div>
           <div class="tile c-anime"><span>Last 7 days</span><b>${num(stats.episodesWeek || 0)}</b><small>episodes</small></div>
         </div>
         <h2 class="sec">Top anime</h2><div class="top" data-atop><p class="note">Watch an episode and it will show up here.</p></div>
@@ -298,7 +298,7 @@
       if (!sp || !sp.signedIn() || !sp.hasScopes('user-top-read', 'user-read-recently-played')) {
         const again = sp?.signedIn();
         box.innerHTML = `<div class="card empty"><p>${again
-          ? "Reconnect Spotify once to let OmniReader see your top artists, top tracks and what you've played recently."
+          ? "Reconnect Spotify once to let Sekai see your top artists, top tracks and what you've played recently."
           : sp?.configured() ? "Connect Spotify to see your top artists, top tracks and what you've played recently." : 'Set up Spotify in the music player first (the music note button), then come back here.'}</p>
           ${again || sp?.configured() ? `<button class="btn" data-sp-connect>${again ? 'Reconnect' : 'Connect'} Spotify</button>` : ''}</div>`;
         box.querySelector('[data-sp-connect]')?.addEventListener('click', () => sp.connect());
@@ -428,8 +428,8 @@
         const last = b.backups[0];
         box.innerHTML = `<h2>Backups</h2>
           <p class="settings-description">Daily copies of your library, progress, history, stats and anime list, saved in <code>${esc(b.folder)}</code>. Add a second folder, such as OneDrive, so a copy survives if this PC doesn't.</p>
-          <p>${last ? `Last backup: <b>${new Date(last.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</b> · ${b.backups.length} kept (newest ${b.keep})` : 'No backups yet. The first one is made a minute after OmniReader starts.'}</p>
-          <div class="row"><input type="text" data-extra placeholder="Also copy to, e.g. C:\\Users\\you\\OneDrive\\OmniReader backups" value="${esc(b.extraDir)}">
+          <p>${last ? `Last backup: <b>${new Date(last.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</b> · ${b.backups.length} kept (newest ${b.keep})` : 'No backups yet. The first one is made a minute after Sekai starts.'}</p>
+          <div class="row"><input type="text" data-extra placeholder="Also copy to, e.g. C:\\Users\\you\\OneDrive\\Sekai backups" value="${esc(b.extraDir)}">
           <button class="button button-outline" data-save-extra>Save folder</button><button class="button button-primary" data-now>Back up now</button></div>
           ${b.lastError ? `<p style="color:var(--danger)">${esc(b.lastError)}</p>` : ''}${note ? `<p class="settings-description">${esc(note)}</p>` : ''}`;
         box.querySelector('[data-now]').onclick = async () => { try { await api('/api/backups/now', { method: 'POST' }); draw('Backed up ✓'); } catch (error) { draw(error.message); } };

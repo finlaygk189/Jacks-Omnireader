@@ -74,9 +74,9 @@
       <p class="settings-description" style="margin:6px 0 12px">Keep the next chapters of everything you're reading saved on this device, so you can read without a connection. Chapters you've finished are cleared again.</p>
       ${supported() ? `<label style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input type="checkbox" data-on ${s.on ? 'checked' : ''}> Keep
         <select data-ahead>${[1, 2, 3, 5, 10].map(n => `<option value="${n}" ${n === s.ahead ? 'selected' : ''}>${n}</option>`).join('')}</select> chapters ahead</label>
-        <p class="settings-description" style="margin:0">${esc(s.on ? status || 'Runs every 30 minutes while OmniReader is open.' : 'Off on this device.')}</p>
+        <p class="settings-description" style="margin:0">${esc(s.on ? status || 'Runs every 30 minutes while Sekai is open.' : 'Off on this device.')}</p>
         ${s.on ? '<button type="button" class="button button-outline" data-now style="margin-top:10px">Run now</button>' : ''}`
-      : `<p class="settings-description" style="margin:0">This device opened OmniReader over plain http, and browsers only allow offline saving over HTTPS (or on the PC itself). Use the HTTPS address to turn this on.</p>`}`;
+      : `<p class="settings-description" style="margin:0">This device opened Sekai over plain http, and browsers only allow offline saving over HTTPS (or on the PC itself). Use the HTTPS address to turn this on.</p>`}`;
   }
   window.omViews?.onPage(l => l.pathname === '/downloads', main => {
     const page = main?.querySelector('.page-enter') || main?.firstElementChild;
