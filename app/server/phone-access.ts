@@ -7,11 +7,15 @@ import type { Express, Request } from 'express';
 import QRCode from 'qrcode';
 
 export const loopback = (address = '') => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address);
+// Sekai: Tailscale (100.64.0.0/10) addresses, so a phone on your tailnet can reach Sekai at home or away.
+export const isTailscale = (address: string) => { const [a, b] = address.split('.').map(Number); return a === 100 && b >= 64 && b <= 127; };
 export function lanAddresses() {
   return Object.entries(networkInterfaces())
     .filter(([name]) => !/docker|veth|virtual|vmware|vbox|hyper-v|wsl|vpn|tun|tap/i.test(name))
     .sort(([a], [b]) => Number(!/ethernet|eth|wi-?fi|wlan|en\d/i.test(a)) - Number(!/ethernet|eth|wi-?fi|wlan|en\d/i.test(b)))
-    .flatMap(([, entries]) => (entries || []).filter(e => !e.internal && e.family === 'IPv4' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(e.address)).map(e => e.address));
+    .flatMap(([, entries]) => (entries || []).filter(e => !e.internal && e.family === 'IPv4' && (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(e.address) || isTailscale(e.address))).map(e => e.address))
+    // Home network first, Tailscale after.
+    .sort((a, b) => Number(isTailscale(a)) - Number(isTailscale(b)));
 }
 export class PhoneAccess {
   private saved = { local: false };
@@ -94,7 +98,8 @@ export class PhoneAccess {
   async status() {
     const localUrls = [...this.lan.keys()].map(ip => `http://${ip}:${this.port}`);
     const url = localUrls[0] || null;
-    return { local: { enabled: this.saved.local, connected: !!url, url, error: this.localError || this.settingsError, qr: url ? await QRCode.toDataURL(url, { width: 220, margin: 4 }) : null }, localUrls };
+    const tailscale = await Promise.all(localUrls.filter(u => isTailscale(new URL(u).hostname)).map(async u => ({ url: u, qr: await QRCode.toDataURL(u, { width: 220, margin: 4 }) })));
+    return { local: { enabled: this.saved.local, connected: !!url, url, error: this.localError || this.settingsError, qr: url ? await QRCode.toDataURL(url, { width: 220, margin: 4 }) : null }, localUrls, tailscale };
   }
   async close() {
     this.closed = true; clearInterval(this.timer);

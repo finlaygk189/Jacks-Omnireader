@@ -165,3 +165,4 @@ Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniRead
 - **YouTube miniplayer:** choose Pop-up or Miniplayer at the top of the YouTube page. The miniplayer sits in a corner, keeps playing as you move around Sekai, can be dragged, resized (3 sizes) or enlarged, and remembers where you put it. The pop-up has a Miniplayer button too.
 - **Covers per row:** Settings has a slider (Automatic, or 4–20) for how many covers sit in a row on Anime, My library, My books, My shows, search and browse pages. Home and Discover shelves keep their own layout.
 - **Friends order and Steam playtime:** Edit order on the Friends page (AniList and Steam separately, saved in Sekai); Steam friend cards show total hours where their game details are public.
+- **Phone Access over Tailscale:** Sekai also listens on your Tailscale address, so your phone can connect when the home network blocks it, and away from home. Settings → Phone Access shows a Tailscale QR code.

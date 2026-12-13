@@ -281,6 +281,32 @@
   });
 
   // ---------- Settings: accent colour ----------
+  // ---------- Settings: Phone Access over Tailscale (works when the home network won't, and away from home) ----------
+  let tsBusy = false;
+  V().onPage(l => l.pathname === '/settings', async main => {
+    const card = [...(main?.querySelectorAll('.settings-card') || [])].find(c => /phone access/i.test(c.querySelector('h2')?.textContent || ''));
+    if (!card || card.querySelector('.om-ts') || tsBusy) return;
+    tsBusy = true;
+    try {
+      const st = await api('/api/phone-access').catch(() => null);
+      if (!st || !card.isConnected || card.querySelector('.om-ts')) return;
+      const box = document.createElement('div');
+      box.className = 'om-ts';
+      box.style.cssText = 'margin-top:16px;padding-top:14px;border-top:1px solid var(--border-subtle);font-size:13px';
+      const ts = st.tailscale || [];
+      box.innerHTML = ts.length
+        ? `<b>Tailscale</b> <span class="settings-description">Works at home and away, as long as Tailscale is on on both devices.</span>
+           <div style="display:flex;gap:16px;align-items:center;margin-top:10px;flex-wrap:wrap"><img src="${esc(ts[0].qr)}" alt="QR code for Tailscale" width="140" height="140" style="border-radius:8px;background:#fff">
+           <div><code>${esc(ts[0].url)}</code><br><button type="button" class="button button-outline" data-copy style="margin-top:8px">Copy link</button></div></div>`
+        : `<details><summary style="cursor:pointer"><b>Can't connect on your home network?</b> Use Tailscale instead</summary>
+           <ol class="settings-description" style="line-height:1.8;margin-top:8px"><li>Install <b>Tailscale</b> on this PC (tailscale.com/download) and on your phone (App Store), and sign in with the same account on both.</li>
+           <li>Keep Local Access on above. Within a minute, a Tailscale QR code appears here.</li>
+           <li>Scan it with your phone while Tailscale is on. It works away from home too.</li></ol></details>`;
+      box.querySelector('[data-copy]')?.addEventListener('click', e => { navigator.clipboard?.writeText(ts[0].url); e.target.textContent = 'Copied'; });
+      card.append(box);
+    } finally { tsBusy = false; }
+  });
+
   V().onPage(l => l.pathname === '/settings', main => {
     const grid = main?.querySelector('.theme-grid');
     if (!grid || grid.parentElement.querySelector('.om-accent')) return;

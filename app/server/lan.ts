@@ -5,7 +5,7 @@ export function localReaderHosts(){
 }
 function isPrivateIPv4(address:string){
  if(isIP(address)!==4)return false;const [a,b]=address.split('.').map(Number);
- return a===10||a===192&&b===168||a===172&&b>=16&&b<=31;
+ return a===10||a===192&&b===168||a===172&&b>=16&&b<=31||a===100&&b>=64&&b<=127;
 }
 /** Accept only the exact HTTP origin on this server's actual local interface and port. */
 export function isLocalReaderOrigin(origin:string,host:string,port:number,hosts=localReaderHosts()){
