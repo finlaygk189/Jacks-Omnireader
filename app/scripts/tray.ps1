@@ -136,6 +136,24 @@ function Add-Shortcuts {
     } catch { Write-Log "Shortcuts: $($_.Exception.Message)" }
 }
 
+# One-time tidy-up after the rename: old launchers and superseded bundle files go to the Recycle Bin.
+function Remove-OldFiles {
+    $marker = Join-Path $data 'tray-cleanup-1'
+    if (Test-Path -LiteralPath $marker) { return }
+    try {
+        Add-Type -AssemblyName Microsoft.VisualBasic
+        $old = @('OmniReader.vbs', 'Start OmniReader.vbs', 'Stop OmniReader.vbs', 'Rename folder to Sekai.vbs', 'app\scripts\move-folder.ps1',
+            'app\dist\assets\AppUpdatePanel-C8zDA2nW.js', 'app\dist\assets\AppUpdatePanel-jacks01.js', 'app\dist\assets\PdfReader-D1jX9dOJ.js', 'app\dist\assets\PdfReader-jacks01.js',
+            'app\dist\assets\index-DjGp3Qm5.js', 'app\dist\assets\index-DjGp3Qm5.js.bak', 'app\dist\assets\index-jacks01.js', 'app\dist\assets\index-jacks02.js', 'app\dist\assets\index-jacks03.js')
+        foreach ($name in $old) {
+            $path = Join-Path $homeFolder $name
+            if (Test-Path -LiteralPath $path) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+        }
+        Set-Content -LiteralPath $marker -Value (Get-Date -Format s)
+        Write-Log 'Old files moved to the Recycle Bin'
+    } catch { Write-Log "Tidy-up: $($_.Exception.Message)" }
+}
+
 # ---------- single instance ----------
 $created = $false
 $mutex = New-Object Threading.Mutex($true, 'Local\JacksOmniReaderTray', [ref]$created)
@@ -223,6 +241,7 @@ try {
     $timer.Start()
 
     Add-Shortcuts
+    Remove-OldFiles
     $bootItem.Checked = Test-Path -LiteralPath $startupLink
     Update-Status
     if (Test-Reader) { if (-not $Background) { Open-Reader } }

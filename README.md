@@ -36,11 +36,11 @@ See [CHANGELOG.md](CHANGELOG.md) for details, or the commit history for the exac
 ## Running it
 
 1. Put this folder somewhere permanent on a Windows 10/11 PC.
-2. Open **Sekai.vbs**. It starts Sekai, opens it, and adds a Sekai icon to the system tray (next to the clock). The first launch downloads its Node.js runtime, packages and reading engines, so keep your internet connection on. It also adds **Sekai** shortcuts to the Start menu and desktop. (`OmniReader.vbs`, the old name, still works.)
+2. Open **Sekai.vbs**. It starts Sekai, opens it, and adds a Sekai icon to the system tray (next to the clock). The first launch downloads its Node.js runtime, packages and reading engines, so keep your internet connection on. It also adds **Sekai** shortcuts to the Start menu and desktop.
 3. Right-click the tray icon for **Open**, **Restart**, **Stop**, **Start with Windows** and **Exit**. Double-click it to open Sekai. The icon is coloured while Sekai is running and grey while it's stopped.
 4. Optional: in Chrome or Edge, use **Install Sekai** (menu or address bar) to give it its own app window.
 
-The original **Start OmniReader.vbs** and **Stop OmniReader.vbs** still work.
+Use the tray icon to stop or restart Sekai.
 
 Your library, progress, downloads and keys live in `data/`, which git ignores. Never commit it.
 
