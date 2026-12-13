@@ -42,6 +42,18 @@
     .om-fr .person.playing small.st{color:#90ba3c}.om-fr .person.online small.st{color:#57cbde}
     .om-fr .act .gm{width:92px;height:43px;border-radius:5px;object-fit:cover;flex:none;background:var(--surface-raised)}
     .om-fr .shared img.gm{aspect-ratio:460/215}
+    .om-fr .tabsrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .om-fr .tabsrow .pill-tabs{flex:1}
+    .om-fr .ordbtn{display:flex;gap:8px;align-items:center}
+    .om-fr .ordbtn button{padding:7px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-raised);color:var(--text);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+    .om-fr .ordbtn button:hover{border-color:var(--accent)}
+    .om-fr .ordbtn button.on{background:var(--accent);border-color:var(--accent);color:#111}
+    .om-fr .people.editing .person{cursor:default;outline:1px dashed var(--border);position:relative}
+    .om-fr .people.editing .person img,.om-fr .people.editing .person b{pointer-events:none}
+    .om-fr .person .mv{display:none;justify-content:center;gap:6px;margin-top:8px}
+    .om-fr .people.editing .person .mv{display:flex}
+    .om-fr .person .mv button{width:30px;height:26px;border:1px solid var(--border);border-radius:6px;background:var(--surface-raised);color:var(--text);cursor:pointer;font-size:13px}
+    .om-fr .person .mv button:hover{border-color:var(--accent);color:var(--accent)}
   `;
   document.head.appendChild(css);
 
@@ -55,9 +67,11 @@
     const show = t => {
       tab = t; try { localStorage.setItem(TAB, t); } catch { /* */ }
       page.innerHTML = `<div class="page-heading"><div><span class="eyebrow">COMMUNITY</span><h1>Friends</h1><p data-sub>Loading…</p></div></div>
-        <div class="pill-tabs library-tabs"><button type="button" data-t="anilist" class="${t === 'anilist' ? 'active' : ''}">AniList</button><button type="button" data-t="steam" class="${t === 'steam' ? 'active' : ''}">Steam</button></div><div data-body></div>`;
+        <div class="tabsrow"><div class="pill-tabs library-tabs"><button type="button" data-t="anilist" class="${t === 'anilist' ? 'active' : ''}">AniList</button><button type="button" data-t="steam" class="${t === 'steam' ? 'active' : ''}">Steam</button></div>
+        <div class="ordbtn" data-ord hidden><button type="button" data-edit>Edit order</button><button type="button" data-reset hidden>Reset to most active</button></div></div><div data-body></div>`;
       page.querySelector('.pill-tabs').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (b && b.dataset.t !== tab) show(b.dataset.t); });
       (t === 'steam' ? steam : anilist)(page.querySelector('[data-body]'), text => { const p = page.querySelector('[data-sub]'); if (p) p.textContent = text; });
+      orderControls(page, t, show);
     };
     show(tab);
     page.addEventListener('click', e => {
@@ -67,10 +81,43 @@
     });
   }
 
+  // Your own order for the friend cards (saved in Sekai, so it's the same on every device).
+  let order = null;
+  const loadOrder = async () => { if (!order) order = (await api('/api/anime/prefs/friends').catch(() => ({}))).value || { steam: [], anilist: [] }; return order; };
+  const saveOrder = () => api('/api/anime/prefs/friends', { method: 'PUT', body: { steam: order.steam || [], anilist: order.anilist || [] } }).catch(() => {});
+  const sortBy = (list, keys, key) => { const rank = new Map(keys.map((k, i) => [k, i])); return [...list].sort((a, b) => (rank.get(key(a)) ?? 1e9) - (rank.get(key(b)) ?? 1e9)); };
+  function orderControls(page, tab, show) {
+    const box = page.querySelector('[data-ord]'), edit = box.querySelector('[data-edit]'), reset = box.querySelector('[data-reset]');
+    const people = () => page.querySelector('.people');
+    // Shown once the cards are on the page.
+    const wait = setInterval(() => { if (!page.isConnected) return clearInterval(wait); if (people()) { clearInterval(wait); box.hidden = false; reset.hidden = !(order?.[tab] || []).length; } }, 300);
+    edit.addEventListener('click', () => {
+      const list = people(); if (!list) return;
+      const editing = list.classList.toggle('editing');
+      edit.classList.toggle('on', editing);
+      edit.textContent = editing ? 'Done' : 'Edit order';
+      if (!editing) { order[tab] = [...list.querySelectorAll('.person')].map(p => p.dataset.key); saveOrder(); reset.hidden = false; }
+    });
+    reset.addEventListener('click', () => { order[tab] = []; saveOrder(); show(tab); });
+  }
+  const moveButtons = '<div class="mv"><button type="button" data-mv="-1" aria-label="Move left">◀</button><button type="button" data-mv="1" aria-label="Move right">▶</button></div>';
+  document.addEventListener('click', e => {
+    const list = e.target.closest('.om-fr .people');
+    if (!list?.classList.contains('editing')) return;
+    const card = e.target.closest('.person');
+    if (card) e.preventDefault();
+    const b = e.target.closest('[data-mv]');
+    if (!b || !card) return;
+    const to = b.dataset.mv === '-1' ? card.previousElementSibling : card.nextElementSibling?.nextElementSibling;
+    if (b.dataset.mv === '-1') { if (to) list.insertBefore(card, to); } else list.insertBefore(card, to || null);
+    card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, true);
+
   async function anilist(root, sub) {
     const head = text => { sub(text); return ''; };
     let data;
-    try { data = await api('/api/anilist/friends'); }
+    await loadOrder();
+    try { data = await api('/api/anilist/friends'); data.following = sortBy(data.following, order.anilist || [], f => f.name); }
     catch (error) { root.innerHTML = head("People you follow on AniList.") + `<p class="err">${esc(error.message)}${/connect/i.test(error.message) ? ' <a href="/settings" style="color:var(--accent)">Open Settings</a>' : ''}</p>`; return; }
     if (!root.isConnected) return;
     if (!data.following.length) {
@@ -84,8 +131,8 @@
       return a.progress ? `${esc(s)} ${esc(a.progress)} of` : esc(s);
     };
     root.innerHTML = head(`What the ${data.following.length} ${data.following.length === 1 ? 'person' : 'people'} you follow on AniList are reading and watching.`) + `
-      <div class="people">${data.following.map(f => `<a class="person" href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.avatar || '')}" alt=""><b>${esc(f.name)}</b>
-        <small>${num(f.episodes)} episodes</small><small>${num(f.chapters)} chapters</small></a>`).join('')}</div>
+      <div class="people">${data.following.map(f => `<a class="person" data-key="${esc(f.name)}" href="${esc(f.url)}" target="_blank" rel="noopener"><img src="${esc(f.avatar || '')}" alt=""><b>${esc(f.name)}</b>
+        <small>${num(f.episodes)} episodes</small><small>${num(f.chapters)} chapters</small>${moveButtons}</a>`).join('')}</div>
       <div class="cols">
         <section><h2 class="sec">Recent activity</h2><div class="feed">${data.activity.map(a => `<a class="act" href="${esc(href(a.media))}" ${a.media.type === 'ANIME' ? 'data-go' : ''}>
           <img class="cv" src="${esc(a.media.cover || '')}" alt="" loading="lazy"><p><img class="who" src="${esc(a.user.avatar || '')}" alt=""><b>${esc(a.user.name)}</b> ${verb(a)} <b>${esc(a.media.title)}</b>
@@ -103,7 +150,8 @@
     let data;
     try {
       if (!(await api('/api/games/status')).configured) { root.innerHTML = '<div class="empty-state"><h3>Steam isn\'t connected.</h3><p>Connect it on the <a href="/#/games" data-go style="color:var(--accent)">Games</a> page first.</p></div>'; return; }
-      data = await api('/api/games/friends');
+      await loadOrder();
+      data = await api(`/api/games/friends?pin=${encodeURIComponent((order.steam || []).join(','))}`);
     } catch (error) { root.innerHTML = `<p class="err">${esc(error.message)}</p>`; return; }
     if (!root.isConnected) return;
     if (data.hidden) { root.innerHTML = '<div class="empty-state"><h3>Your friends list is private.</h3><p>On Steam, open your profile → Edit Profile → Privacy Settings, and set <b>Friends List</b> to Public. Then come back here.</p></div>'; return; }
@@ -113,8 +161,9 @@
     const img = id => `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`;
     const status = f => f.state === 'playing' ? `Playing ${esc(f.playing)}` : f.state === 'online' ? 'Online' : f.lastOnline ? `Online ${ago(f.lastOnline)}` : 'Offline';
     const hrs = m => m >= 60 ? `${Math.round(m / 6) / 10} h` : `${m} min`;
-    root.innerHTML = `<div class="people">${data.friends.map(f => `<a class="person ${f.state}" href="${esc(f.url)}" target="_blank" rel="noopener"><div class="av"><img src="${esc(f.avatar || '')}" alt=""><i></i></div><b>${esc(f.name)}</b>
-        <small class="st">${status(f)}</small><small>${f.private ? 'Private profile' : `${f.games != null ? num(f.games) + ' games · ' : ''}${hrs(f.recentMinutes)} in 2 weeks`}</small></a>`).join('')}</div>
+    const total = m => m == null ? '' : `${num(Math.round(m / 60))} h total`;
+    root.innerHTML = `<div class="people">${data.friends.map(f => `<a class="person ${f.state}" data-key="${esc(f.id)}" href="${esc(f.url)}" target="_blank" rel="noopener"><div class="av"><img src="${esc(f.avatar || '')}" alt=""><i></i></div><b>${esc(f.name)}</b>
+        <small class="st">${status(f)}</small>${f.private ? '<small>Private profile</small>' : `<small>${[f.games != null ? num(f.games) + ' games' : '', total(f.totalMinutes)].filter(Boolean).join(' · ') || 'Games hidden'}</small><small>${hrs(f.recentMinutes)} in 2 weeks</small>`}${moveButtons}</a>`).join('')}</div>
       <div class="cols">
         <section><h2 class="sec">Played in the last two weeks</h2><div class="feed">${data.recent.map(r => `<a class="act" href="/#/games" data-go>
           <img class="gm" src="${img(r.appid)}" alt="" loading="lazy" data-app-img="${r.appid}"><p><img class="who" src="${esc(r.avatar || '')}" alt=""><b>${esc(r.who)}</b> played <b>${esc(r.name)}</b>
@@ -123,7 +172,7 @@
           <img class="gm" src="${img(g.appid)}" alt="" loading="lazy" data-app-img="${g.appid}"><b>${esc(g.name)}</b><small>${esc(g.people.join(', '))}</small><small>You: ${hrs(g.yourMinutes)}</small></a>`).join('')}</div>`
           : '<p class="note">Nothing in common in their recent games yet.</p>'}</section>
       </div>
-      <p class="note" style="margin-top:20px">Showing your ${data.friends.length} most active friends. Games only show for friends whose Steam profile is public.</p>`;
+      <p class="note" style="margin-top:20px">Showing ${data.friends.length} of your ${data.total} friends: ${(order.steam || []).length ? 'your chosen order first, then the most active' : 'the most active first'}. Games and playtime only show for friends whose game details are public on Steam.</p>`;
   }
 
   const register = () => window.omViews.register({ id: 'friends', prefix: '/friends', title: 'Friends', mount });

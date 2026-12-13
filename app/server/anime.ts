@@ -194,7 +194,7 @@ export function animeRoutes(db: DB) {
   });
   // Small per-profile settings for add-on pages (e.g. YouTube channels you follow).
   db.exec('CREATE TABLE IF NOT EXISTS jacks_prefs(user_id TEXT NOT NULL, key TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(user_id,key))');
-  const PREF_KEYS = z.enum(['youtube']);
+  const PREF_KEYS = z.enum(['youtube', 'friends']);
   router.get('/prefs/:key', (req, res) => {
     const key = PREF_KEYS.parse(req.params.key);
     const row: any = db.prepare('SELECT json FROM jacks_prefs WHERE user_id=? AND key=?').get(uid(req), key);
@@ -202,7 +202,9 @@ export function animeRoutes(db: DB) {
   });
   router.put('/prefs/:key', (req, res) => {
     const key = PREF_KEYS.parse(req.params.key);
-    const value = z.object({ channels: z.array(z.object({ q: z.string().min(1).max(100), name: z.string().max(120).optional(), avatar: z.string().max(500).optional() })).max(40) }).strict().parse(req.body);
+    const value = key === 'friends'
+      ? z.object({ steam: z.array(z.string().regex(/^\d{17}$/)).max(250).default([]), anilist: z.array(z.string().min(1).max(40)).max(250).default([]) }).strict().parse(req.body)
+      : z.object({ channels: z.array(z.object({ q: z.string().min(1).max(100), name: z.string().max(120).optional(), avatar: z.string().max(500).optional() })).max(40) }).strict().parse(req.body);
     db.prepare('INSERT INTO jacks_prefs VALUES(?,?,?) ON CONFLICT(user_id,key) DO UPDATE SET json=excluded.json').run(uid(req), key, JSON.stringify(value));
     res.json({ value });
   });
