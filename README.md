@@ -42,6 +42,15 @@ See [CHANGELOG.md](CHANGELOG.md) for details, or the commit history for the exac
 
 Use the tray icon to stop or restart Sekai.
 
+### On a Mac
+
+Sekai's server also runs on macOS, without the tray icon.
+
+1. Install **Node.js 24 or newer** from [nodejs.org](https://nodejs.org). For manga sources, also install **Java** from [adoptium.net](https://adoptium.net) (novels and everything else work without it).
+2. Put the Sekai folder somewhere permanent, such as Documents.
+3. Double-click **Sekai.command**. The first time, macOS may say it's from an unidentified developer: right-click it, choose **Open**, then **Open** again. The first launch installs what Sekai needs, then opens it in your browser.
+4. Keep the Terminal window open while you use Sekai. Close it to stop Sekai.
+
 Your library, progress, downloads and keys live in `data/`, which git ignores. Never commit it.
 
 ## Connecting AniList

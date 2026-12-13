@@ -37,7 +37,7 @@
   // ---------- Stats page ----------
   const css = document.createElement('style');
   css.textContent = `
-    .om-st{--c-read:var(--accent);--c-anime:#3db4f2;--c-game:#8f98ff;--c-music:#1ed760}
+    .om-st{--c-read:var(--accent);--c-anime:#3db4f2;--c-film:#ed1c24;--c-game:#8f98ff;--c-music:#1ed760}
     .om-st .who{display:flex;align-items:center;gap:14px}
     .om-st .who img{width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid var(--border)}
     .om-st .om-st-tabs{margin:4px 0 24px}
@@ -55,7 +55,7 @@
     .om-st .tile b{display:block;font-size:28px;line-height:1.15;margin:8px 0 4px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .om-st .tile b.sm{font-size:19px}
     .om-st .tile small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .om-st .c-read{--c:var(--c-read)}.om-st .c-anime{--c:var(--c-anime)}.om-st .c-game{--c:var(--c-game)}.om-st .c-music{--c:var(--c-music)}
+    .om-st .c-read{--c:var(--c-read)}.om-st .c-anime{--c:var(--c-anime)}.om-st .c-game{--c:var(--c-game)}.om-st .c-film{--c:var(--c-film)}.om-st .c-music{--c:var(--c-music)}
     .om-st .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:18px;align-items:stretch}
     .om-st .card{padding:18px;border:1px solid var(--border);border-radius:14px;background:var(--surface);min-width:0}
     .om-st .ch{display:flex;align-items:center;gap:10px;margin:0 0 14px;min-height:28px}
@@ -160,7 +160,7 @@
       <span class="eyebrow">YOUR PROFILE</span>
       <div class="who" data-who><h1>Stats</h1></div>
       <p class="sub">Reading, watching, gaming and music in one place. ${since}</p>
-      <div class="pill-tabs library-tabs om-st-tabs" data-tabs>${[['overview', 'Overview'], ['reading', 'Reading'], ['anime', 'Anime'], ['gaming', 'Gaming'], ['music', 'Music']]
+      <div class="pill-tabs library-tabs om-st-tabs" data-tabs>${[['overview', 'Overview'], ['reading', 'Reading'], ['anime', 'Anime'], ['films', 'Films & TV'], ['gaming', 'Gaming'], ['music', 'Music']]
         .map(([k, n]) => `<button type="button" data-t="${k}">${n}</button>`).join('')}</div>
 
       <div data-panel="overview">
@@ -203,6 +203,7 @@
         <div data-al-anime hidden></div>
       </div>
 
+      <div data-panel="films" hidden><div data-films><p class="note">Loading…</p></div></div>
       <div data-panel="gaming" hidden><div data-games><p class="note">Loading…</p></div></div>
       <div data-panel="music" hidden><div data-spotify><p class="note">Loading…</p></div></div>`;
 
@@ -265,6 +266,27 @@
       root.querySelector('[data-atop]').innerHTML = stats.anime.top.map((t, i) => `<a href="/#/anime/${t.mediaId}" data-link><span class="rank">${i + 1}</span>${cover(t.coverUrl)}
         <span><b>${esc(t.title)}</b><small>${t.progress}${t.episodes ? '/' + t.episodes : ''} episodes · about ${time(t.minutes * 60)}</small></span></a>`).join('');
     }
+    // Films & TV: Trakt totals and what you watched lately (details live in My library → Films & TV).
+    loaders.films = async () => {
+      const box = root.querySelector('[data-films]');
+      try {
+        if (!(await window.omViews.api('/api/trakt/status')).configured) {
+          box.innerHTML = '<div class="card empty"><p>Connect Trakt to see the films and non-anime TV you watch, including what Stremio logs.</p><a class="btn" href="/#/films" data-link>Set up Trakt</a></div>';
+          return;
+        }
+        const t = await window.omViews.api('/api/trakt/summary');
+        const s = t.stats;
+        box.innerHTML = `<div style="display:flex;flex-direction:column;gap:18px">
+          <div class="tiles">
+            <div class="tile c-film"><span>Films</span><b>${num(s.movies.watched)}</b><small>${time(s.movies.minutes * 60)}</small></div>
+            <div class="tile c-film"><span>TV episodes</span><b>${num(s.episodes.watched)}</b><small>${time(s.episodes.minutes * 60)}</small></div>
+            <div class="tile c-film"><span>Shows</span><b>${num(s.shows.watched)}</b><small>on Trakt</small></div>
+          </div>
+          <h2 class="sec">Recently watched <a href="/#/films" data-link>Films & TV →</a></h2>
+          <div class="top music">${t.history.slice(0, 10).map(h => `<a href="${esc(h.url || '#')}" target="_blank" rel="noopener">${h.poster ? `<img src="${esc(h.poster)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
+            <span><b>${esc(h.title)}</b><small>${h.kind === 'episode' && h.episode ? `S${h.episode.season} E${h.episode.number}` : 'Film'} · ${new Date(h.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</small></span></a>`).join('') || '<p class="note">Nothing yet.</p>'}</div></div>`;
+      } catch (error) { box.innerHTML = `<div class="card empty"><p>Couldn't load Trakt: ${esc(error.message)}</p></div>`; }
+    };
     // Gaming: Steam totals and most-played (details live on Games).
     loaders.gaming = async () => {
       const box = root.querySelector('[data-games]');

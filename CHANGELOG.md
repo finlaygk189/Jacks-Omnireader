@@ -3,6 +3,12 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-13
+- **Sekai Wrapped:** your year from AniList (chapters, episodes, hours, top reads and watches, genres, month by month), plus Spotify's past year, Steam and Trakt totals. Save it as an image. In Stats → Wrapped.
+- **Up next on Home:** new chapters, the next episode of what you're watching and new videos from your YouTube channels, in one row. It replaces the separate New chapters and Continue watching rows.
+- **Friends:** people you follow on AniList, their recent activity and what's on your list too. In the sidebar.
+- **Ctrl+K quick search:** pages, books, shows, games, channels and films from anywhere, plus search Discover or Anime.
+- **Films & TV (Trakt):** non-anime shows and films from Trakt, which Stremio can log to. In My library → Films & TV, and a Films & TV tab in Stats.
+- **Mac:** Sekai.command starts Sekai on macOS (see README).
 - **Renamed to Sekai.** New name in the sidebar logo, page titles, installed app, tray icon, notifications and Discord. Start menu, desktop and Start with Windows shortcuts are swapped for Sekai ones on the next tray launch; `OmniReader.vbs` still works. Your library and settings are unchanged.
 - The logo reads **Sekai.** with a capital S.
 - Tidied the folder: `OmniReader.vbs`, `Start/Stop OmniReader.vbs` and old bundle files are gone (the tray moves leftovers to the Recycle Bin once). Use **Sekai.vbs** and the tray icon.

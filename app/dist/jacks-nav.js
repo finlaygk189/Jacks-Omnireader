@@ -12,20 +12,23 @@
     collection: '<path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/>',
     shows: '<rect width="20" height="15" x="2" y="7" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/>',
     games: '<line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/>',
+    friends: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     stats: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
   };
-  // Sidebar: Home, Discover, Anime, YouTube, My library, Updates, Stats, Games.
+  // Sidebar: Home, Discover, Anime, YouTube, Friends, My library, Updates, Stats, Games.
   const TABS = [
     { id: 'anime', label: 'Anime', path: '/#/anime', after: '/discover' },
     { id: 'youtube', label: 'YouTube', path: '/#/youtube', after: '/#/anime' },
-    { id: 'collection', label: 'My library', path: '/#/collection', after: '/#/youtube' },
+    { id: 'friends', label: 'Friends', path: '/#/friends', after: '/#/youtube' },
+    { id: 'collection', label: 'My library', path: '/#/collection', after: '/#/friends' },
     { id: 'updates', label: 'Updates', path: '/#/updates', after: '/#/collection' },
     { id: 'stats', label: 'Stats', path: '/#/stats', after: '/#/updates' },
     { id: 'games', label: 'Games', path: '/#/games', after: '/#/stats' },
   ];
   // Pages reached through a switch at the top of their group instead of their own sidebar item.
   const GROUPS = [
-    { tab: 'collection', items: [['Everything', '/#/collection'], ['Books', '/library'], ['Shows', '/#/shows']] },
+    { tab: 'collection', items: [['Everything', '/#/collection'], ['Books', '/library'], ['Shows', '/#/shows'], ['Films & TV', '/#/films']] },
+    { tab: 'stats', items: [['Stats', '/#/stats'], [`${new Date().getFullYear()} Wrapped`, '/#/wrapped']] },
     { tab: 'updates', items: [['New chapters', '/#/updates'], ['This week', '/#/calendar']] },
   ];
   // Rarely used items, folded under "More" at the bottom of the sidebar.

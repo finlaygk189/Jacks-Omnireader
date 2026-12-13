@@ -131,7 +131,7 @@
       const perSeries = new Map();
       for (const item of data.updates.items) if (!item.read && !perSeries.has(item.titleId)) perSeries.set(item.titleId, { ...item, more: 0 });
       for (const item of data.updates.items) if (!item.read && perSeries.get(item.titleId)?.chapter.id !== item.chapter.id && perSeries.has(item.titleId)) perSeries.get(item.titleId).more++;
-      if (perSeries.size) html += section('updates', 'FRESH OFF THE PRESS', 'New chapters', '<a class="text-link" href="/#/updates" data-om-go>All updates</a>');
+      // New chapters now appear in Up next (upnext.js), so they aren't repeated here.
       if (data.anilist.entries.length) html += section('anilist', 'FROM YOUR ANILIST', 'Continue from AniList');
       if (!html) return;
       anchor.insertAdjacentHTML('afterend', html);

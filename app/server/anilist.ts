@@ -452,6 +452,80 @@ export function createAniList(db: DB, dataDir: string, production: boolean, _ori
     });
     res.json({ shelves: data });
   });
+  // Jacks-Omnireader: Sekai Wrapped. Everything you logged on AniList in a year, from your list activity.
+  router.get('/wrapped', async (req, res) => {
+    const year = z.coerce.number().int().min(2008).max(2100).parse(req.query.year ?? new Date().getFullYear());
+    const token = tokenFor(connection(req));
+    const data = await cached(`wrapped:${connection(req)}:${year}`, 3 * 3600_000, async () => {
+      const viewer = (await graph('query{Viewer{id name avatar{large} siteUrl}}', {}, token)).Viewer;
+      const from = Math.floor(Date.UTC(year, 0, 1) / 1000), to = Math.floor(Date.UTC(year + 1, 0, 1) / 1000);
+      const acts: any[] = [];
+      for (let page = 1; page <= 40; page++) {
+        const r = await graph(`query($id:Int,$p:Int,$from:Int,$to:Int){Page(page:$p,perPage:50){pageInfo{hasNextPage} activities(userId:$id,type_in:[ANIME_LIST,MANGA_LIST],createdAt_greater:$from,createdAt_lesser:$to,sort:ID_DESC){
+          ... on ListActivity{status progress createdAt media{id type format episodes chapters duration genres title{english userPreferred} coverImage{large color}}}}}}`, { id: viewer.id, p: page, from, to }, token);
+        acts.push(...(r.Page?.activities || []).filter((a: any) => a?.media));
+        if (!r.Page?.pageInfo?.hasNextPage) break;
+      }
+      // "watched episode 3 - 5" counts 3; "watched episode 7" counts 1; "completed" adds nothing on its own.
+      const span = (p: any) => { if (!p) return 0; const m = String(p).match(/(\d+)\s*-\s*(\d+)/); return m ? Math.max(1, Number(m[2]) - Number(m[1]) + 1) : /\d/.test(String(p)) ? 1 : 0; };
+      const media = new Map<number, any>();
+      const months = Array.from({ length: 12 }, () => ({ episodes: 0, chapters: 0 }));
+      const genres: Record<string, number> = {};
+      let episodes = 0, chapters = 0, minutes = 0;
+      const completed = { anime: 0, manga: 0 }, started = { anime: 0, manga: 0 };
+      for (const a of acts) {
+        const m = a.media, anime = m.type === 'ANIME';
+        const n = /^(watched|read|rewatched|reread)/i.test(a.status) ? span(a.progress) : 0;
+        if (!media.has(m.id)) media.set(m.id, { id: m.id, type: m.type, title: m.title.english || m.title.userPreferred, cover: m.coverImage?.large, color: m.coverImage?.color, format: m.format, count: 0, genres: m.genres || [] });
+        const e = media.get(m.id); e.count += n;
+        const month = new Date(a.createdAt * 1000).getUTCMonth();
+        if (anime) { episodes += n; minutes += n * (m.duration || 24); months[month].episodes += n; } else { chapters += n; months[month].chapters += n; }
+        if (/^completed/i.test(a.status)) completed[anime ? 'anime' : 'manga']++;
+        if (/^(watched|read)/i.test(a.status) && Number(String(a.progress).match(/^\s*1\b/)?.[0]) === 1) started[anime ? 'anime' : 'manga']++;
+        for (const g of m.genres || []) genres[g] = (genres[g] || 0) + Math.max(n, 1);
+      }
+      const list = [...media.values()];
+      const top = (type: string) => list.filter(x => x.type === type && x.count).sort((a, b) => b.count - a.count).slice(0, 5);
+      const busiest = months.map((m, i) => ({ i, total: m.episodes + m.chapters })).sort((a, b) => b.total - a.total)[0];
+      return {
+        year, user: { name: viewer.name, avatar: viewer.avatar?.large, url: viewer.siteUrl },
+        activities: acts.length, episodes, chapters, minutes, completed, started,
+        titles: { anime: list.filter(x => x.type === 'ANIME').length, manga: list.filter(x => x.type === 'MANGA').length },
+        topAnime: top('ANIME'), topManga: top('MANGA'),
+        genres: Object.entries(genres).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([genre, weight]) => ({ genre, weight })),
+        months, busiestMonth: busiest?.total ? busiest.i : null,
+      };
+    });
+    res.json(data);
+  });
+
+  // Jacks-Omnireader: Friends. People you follow on AniList, what they've been up to, and what you share.
+  router.get('/friends', async (req, res) => {
+    const token = tokenFor(connection(req));
+    const data = await cached(`friends:${connection(req)}`, 10 * 60_000, async () => {
+      const viewer = (await graph('query{Viewer{id}}', {}, token)).Viewer;
+      const following = (await graph(`query($id:Int!){Page(perPage:50){following(userId:$id,sort:USERNAME){id name siteUrl avatar{medium} statistics{anime{count episodesWatched} manga{count chaptersRead}}}}}`, { id: viewer.id }, token)).Page?.following || [];
+      if (!following.length) return { following: [], activity: [], shared: [] };
+      const ids = following.map((f: any) => f.id);
+      const activity = (await graph(`query($ids:[Int]){Page(perPage:40){activities(userId_in:$ids,type_in:[ANIME_LIST,MANGA_LIST],sort:ID_DESC){
+        ... on ListActivity{id status progress createdAt user{id name avatar{medium}} media{id type format title{english userPreferred} coverImage{large} mediaListEntry{status progress}}}}}}`, { ids }, token)).Page?.activities || [];
+      // Shared: titles on your list that the people you follow are into right now.
+      const sharedMap = new Map<number, any>();
+      for (const a of activity) {
+        if (!a?.media?.mediaListEntry) continue;
+        const e = sharedMap.get(a.media.id) || { media: a.media, people: [] as string[] };
+        if (!e.people.includes(a.user.name)) e.people.push(a.user.name);
+        sharedMap.set(a.media.id, e);
+      }
+      return {
+        following: following.map((f: any) => ({ id: f.id, name: f.name, url: f.siteUrl, avatar: f.avatar?.medium, anime: f.statistics?.anime?.count || 0, episodes: f.statistics?.anime?.episodesWatched || 0, manga: f.statistics?.manga?.count || 0, chapters: f.statistics?.manga?.chaptersRead || 0 })),
+        activity: activity.filter((a: any) => a?.media).map((a: any) => ({ id: a.id, status: a.status, progress: a.progress, at: a.createdAt * 1000, user: { name: a.user.name, avatar: a.user.avatar?.medium },
+          media: { id: a.media.id, type: a.media.type, format: a.media.format, title: a.media.title.english || a.media.title.userPreferred, cover: a.media.coverImage?.large, mine: a.media.mediaListEntry?.status || null } })),
+        shared: [...sharedMap.values()].map(e => ({ id: e.media.id, type: e.media.type, title: e.media.title.english || e.media.title.userPreferred, cover: e.media.coverImage?.large, mine: e.media.mediaListEntry.status, people: e.people })),
+      };
+    });
+    res.json(data);
+  });
   // AniList matches for the main search, with your list status.
   router.get('/search-manga', async (req, res) => {
     const q = z.string().trim().min(1).max(120).parse(req.query.q);

@@ -142,10 +142,9 @@
         <div class="continue-copy"><span class="muted-label">${esc(label)}</span><h3>${esc(title)}</h3><p>${esc(line)}</p>${pct != null ? `<div class="mini-progress"><span style="width:${pct}%"></span></div>` : ''}<div class="continue-meta"><span>${esc(meta)}</span></div></div></a>`;
       const box = document.createElement('div');
       box.className = 'om-anime-home';
-      box.innerHTML = (watching.length ? `<section style="margin-bottom:28px"><div class="section-heading"><div><span class="eyebrow">ANIME</span><h2>Continue watching</h2></div><a class="text-link" href="/#/shows" data-om-go>My shows</a></div>
-          <div class="continue-grid">${watching.slice(0, 4).map(e => card(`/#/anime/${e.mediaId}`, e.coverUrl, 'anime', e.title, `Next: episode ${e.progress + 1}`,
-            e.episodes ? Math.round(e.progress / e.episodes * 100) : null, `${e.progress}${e.episodes ? ' of ' + e.episodes : ''} watched`)).join('')}</div></section>` : '')
-        + (airing.length ? `<section style="margin-bottom:28px"><div class="section-heading"><div><span class="eyebrow">ANIME</span><h2>Airing in the next 24 hours</h2></div><a class="text-link" href="/#/calendar" data-om-go>This week</a></div>
+      // Next episodes of what you're watching now sit in Up next (upnext.js); this keeps what's airing today.
+      if (!airing.length) return;
+      box.innerHTML = (airing.length ? `<section style="margin-bottom:28px"><div class="section-heading"><div><span class="eyebrow">ANIME</span><h2>Airing in the next 24 hours</h2></div><a class="text-link" href="/#/calendar" data-om-go>This week</a></div>
           <div class="continue-grid">${airing.slice(0, 4).map(i => card(`/#/anime/${i.mediaId}`, i.coverUrl, i.watching ? 'watching' : 'on your list', i.title, `Episode ${i.episode}${i.total ? ' of ' + i.total : ''}`,
             null, new Date(i.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }))).join('')}</div></section>` : '');
       box.addEventListener('click', e => { const a = e.target.closest('[data-om-go]'); if (!a || e.ctrlKey || e.metaKey) return; e.preventDefault(); go(a.getAttribute('href')); });

@@ -143,6 +143,8 @@
     if (mode() === 'mini') mini(id, title); else popup(id, title);
     window.dispatchEvent(new CustomEvent('omnireader:video-playing'));
   }
+  window.omYtPlay = play;
+  window.omYtChannel = q => channel(q);
 
   // Show two rows of whatever fits the screen, with "Show more" for the rest.
   function fill(box, videos, empty = 'Nothing found this time.') {
