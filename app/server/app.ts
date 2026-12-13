@@ -17,6 +17,7 @@ import { backupRoutes } from './backups';
 import { librarySync } from './library-sync';
 import { steamRoutes } from './steam';
 import { traktRoutes } from './trakt';
+import { serverMode, installServerGate, installImport, buildExport } from './server-mode';
 import { discordRoutes } from './discord';
 import { createRatingsService, preferLiveRating } from './ratings';
 import { groupTitles } from '../shared/title-groups';
@@ -252,6 +253,8 @@ export function createApp(options: AppOptions = {}) {
   if (!options.disableRateLimit) updates.start();
   const app = express();
   app.disable('x-powered-by');
+  // Sekai server mode (always-on server): a password in front of everything.
+  if (serverMode()) installServerGate(app, dataDir);
   app.use((req, res, next) => {
     const phone = app.locals.phoneAccess as PhoneAccess | undefined;
     if (phone && !phone.accepts(req)) { res.sendStatus(403); return; }
@@ -404,6 +407,17 @@ export function createApp(options: AppOptions = {}) {
     add: (uid, title, status) => addLibrary(db, uid, title, status as any),
   });
   app.use('/api/anilist-library', alLibrary.router);
+  // Sekai: move your library to a server. The PC makes the file; the server takes it.
+  app.get('/api/sekai/mode', (_req, res) => res.json({ server: serverMode() }));
+  if (serverMode()) installImport(app, dataDir);
+  else app.get('/api/sekai/export', async (req, res) => {
+    const phone = app.locals.phoneAccess as PhoneAccess | undefined;
+    if (!loopback(req.socket.remoteAddress) || (phone && !phone.isLocalControl(req))) { res.status(403).json({ error: { message: 'Export from the PC itself.' } }); return; }
+    const buffer = await buildExport(dataDir, file => db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`));
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="Sekai export ${new Date().toISOString().slice(0, 10)}.zip"`);
+    res.send(buffer);
+  });
   app.use('/api/games', steamRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req))));
   app.use('/api/trakt', traktRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req))));
   app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); alLibrary.close(); discord.close(); };

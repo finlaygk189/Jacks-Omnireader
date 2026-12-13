@@ -1,5 +1,13 @@
 /* Runs before the app bundle so a failed script load cannot leave an empty page. */
 (function () {
+  // Sekai server mode: if the sign-in has run out, go back to the sign-in page.
+  var nativeFetch = window.fetch && window.fetch.bind(window);
+  if (nativeFetch) window.fetch = function () {
+    return nativeFetch.apply(null, arguments).then(function (response) {
+      if (response.status === 401 && response.headers.get('X-Sekai-Login') === '1') location.href = '/sekai-login';
+      return response;
+    });
+  };
   function report(detail) {
     var status = document.getElementById('startup-status');
     if (!status) return;

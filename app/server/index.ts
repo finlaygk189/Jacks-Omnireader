@@ -4,6 +4,9 @@ import { existsSync } from 'node:fs';
 import express from 'express';
 import {timingSafeEqual} from 'node:crypto';
 import { createApp } from './app';
+import { serverMode, applyPendingImport } from './server-mode';
+
+if (serverMode()) await applyPendingImport(resolve(process.env.DATA_DIR || './data'));
 
 const production = process.env.NODE_ENV === 'production';
 process.umask(0o077);
@@ -13,7 +16,7 @@ if(process.env.OMNIREADER_LAUNCH_TOKEN){
   app.post('/local-launcher/stop',async(req,res)=>{
     const supplied=req.get('X-OmniReader-Launch')||'';
     if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress||'')||!/^[a-f0-9]{64}$/.test(supplied)||supplied.length!==token.length||!timingSafeEqual(Buffer.from(supplied),Buffer.from(token))){res.sendStatus(403);return;}
-    await phone.close();
+    await phone?.close();
     updates.close();
     tracking.close();
     await novels.close();
@@ -46,20 +49,21 @@ if (production || process.env.OMNIREADER_BUNDLED==='1') {
 }
 const port = Number(process.env.PORT) || 3000;
 const host = '127.0.0.1';
-const phone = new PhoneAccess(app, resolve(process.env.DATA_DIR || './data'), port);
+// No Phone Access on a server: it sits behind Tailscale and a password instead.
+const phone = serverMode() ? undefined : new PhoneAccess(app, resolve(process.env.DATA_DIR || './data'), port);
 app.locals.phoneAccess = phone;
 const server = app.listen(port, host, () =>
   console.log(
     `Sekai listening on port ${port} (${production ? 'production' : 'development'})`,
   ),
 );
-await phone.start();
+await phone?.start();
 server.requestTimeout = 120_000;
 server.headersTimeout = 30_000;
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.on(signal, () => {
     server.close(async () => {
-      await phone.close();
+      await phone?.close();
       updates.close();
     tracking.close();
       await novels.close();

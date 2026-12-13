@@ -281,6 +281,44 @@
   });
 
   // ---------- Settings: accent colour ----------
+  // ---------- Settings: moving Sekai to an always-on server, and the server's own settings ----------
+  let mode = null;
+  const sekaiMode = async () => mode || (mode = await api('/api/sekai/mode').catch(() => ({ server: false })));
+  V().onPage(l => l.pathname === '/settings', async main => {
+    const cards = main?.querySelectorAll('.settings-card');
+    if (!cards?.length || main.querySelector('.om-srv')) return;
+    const m = await sekaiMode();
+    if (!main.isConnected || main.querySelector('.om-srv')) return;
+    const box = document.createElement('section');
+    box.className = 'settings-card om-srv';
+    if (m.server) {
+      // Phone Access is for a PC on a home network; a server is reached through Tailscale instead.
+      for (const c of main.querySelectorAll('.settings-card')) if (/phone access/i.test(c.querySelector('h2')?.textContent || '')) c.hidden = true;
+      box.innerHTML = `<h2>This server</h2><p class="settings-description">Sekai is running on your server, so your PC can stay off. Discord status needs the Discord app on the same machine, so it only works when Sekai runs on your PC; Discord channel alerts still work.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px"><label class="button button-outline" style="cursor:pointer">Import from your PC…<input type="file" accept=".zip" hidden data-file></label>
+        <form method="post" action="/sekai-logout" style="margin:0"><button class="button button-outline" type="submit">Sign out</button></form><span class="settings-description" data-msg></span></div>`;
+      const msg = box.querySelector('[data-msg]');
+      box.querySelector('[data-file]').addEventListener('change', async e => {
+        const file = e.target.files[0]; if (!file) return;
+        if (!confirm('Replace everything on this server with the library from your PC?')) return;
+        msg.textContent = 'Uploading…';
+        const form = new FormData(); form.append('file', file);
+        try {
+          const r = await fetch('/api/sekai/import', { method: 'POST', body: form, headers: { 'X-OmniReader': '1' }, credentials: 'same-origin' });
+          if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || 'Upload failed.');
+          msg.textContent = 'Imported. Restarting Sekai…';
+          for (let i = 0; i < 60; i++) { await new Promise(res => setTimeout(res, 2000)); if (await fetch('/api/health').then(x => x.ok).catch(() => false)) { location.href = '/'; return; } }
+          msg.textContent = 'Sekai is taking a while to restart. Reload the page in a minute.';
+        } catch (error) { msg.textContent = error.message; }
+      });
+    } else {
+      box.innerHTML = `<h2>Move to a server</h2><p class="settings-description">Run Sekai on an always-on server so you can use it on your phone with this PC off. This saves your library, progress, history, stats, sources and connections (AniList, Steam, Trakt) into one file to import on the server. Keep the file private: it holds your sign-ins.</p>
+        <a class="button button-outline" href="/api/sekai/export" download style="margin-top:12px;display:inline-flex">Save my Sekai for a server</a>`;
+    }
+    const all = main.querySelectorAll('.settings-card:not(.om-srv)');
+    all[all.length - 1]?.after(box);
+  });
+
   // ---------- Settings: Phone Access over Tailscale (works when the home network won't, and away from home) ----------
   let tsBusy = false;
   V().onPage(l => l.pathname === '/settings', async main => {

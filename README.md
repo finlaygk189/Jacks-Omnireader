@@ -42,6 +42,17 @@ See [CHANGELOG.md](CHANGELOG.md) for details, or the commit history for the exac
 
 Use the tray icon to stop or restart Sekai.
 
+### On an always-on server (use it with your PC off)
+
+Sekai can run on a small server instead of your PC, for example Oracle Cloud's free Ampere A1 VM, and you open it on your phone through Tailscale with a password.
+
+1. Create the server (Ubuntu 24.04, Ampere A1 shape) and connect to it with SSH (Oracle's Cloud Shell works from a browser).
+2. Run: `curl -fsSL https://raw.githubusercontent.com/finlaygk189/Sekai/main/deploy/install.sh | bash`. It installs everything, asks you to choose a Sekai password, and connects the server to your Tailscale account.
+3. On your PC: **Settings → Move to a server → Save my Sekai for a server**. On the server's Sekai (open the address the installer printed): **Settings → This server → Import from your PC**.
+4. Install Tailscale on your phone, sign in with the same account, and open the server's address.
+
+The server updates itself from GitHub every night. Change the password with `cd /opt/sekai/app && DATA_DIR=/opt/sekai/data npm run password`. Discord status needs Sekai on your PC; everything else works on the server.
+
 ### On a Mac
 
 Sekai's server also runs on macOS, without the tray icon.

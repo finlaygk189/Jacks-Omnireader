@@ -8,7 +8,8 @@
   },
   "scripts": {
     "start": "node launch-omnireader.mjs",
-    "migrate:development": "node --import tsx scripts/migrate-development.ts"
+    "migrate:development": "node --import tsx scripts/migrate-development.ts",
+    "password": "node --import tsx scripts/set-password.ts"
   },
   "dependencies": {
     "cheerio": "^1.1.2",
