@@ -37,6 +37,16 @@
     .om-end .ring{font-variant-numeric:tabular-nums;font-weight:700}
     /* Accent picker */
     .om-accent{margin:18px 0 6px}
+    .om-cols{margin:18px 0 6px}
+    .om-cols .row{display:flex;align-items:center;gap:12px;margin-top:8px}
+    .om-cols input[type=range]{flex:1;max-width:320px;accent-color:var(--accent);min-height:0;padding:0;border:0}
+    .om-cols output{min-width:64px;font-weight:600;font-size:13px}
+    /* Covers per row (Settings): library and browse grids, not the Home and Discover shelves */
+    @media (min-width:1001px){
+      :root[data-om-cols] .main-content .book-grid:not(.dashboard .book-grid),
+      :root[data-om-cols] .main-content .discovery-grid:not(.discovery-shelf .discovery-grid),
+      :root[data-om-cols] #om-view .book-grid{grid-template-columns:repeat(var(--om-cols),minmax(0,1fr)) !important}
+    }
     .om-accent .sw{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px}
     .om-accent .sw button{width:30px;height:30px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
     .om-accent .sw button.on{border-color:var(--text);box-shadow:0 0 0 2px var(--bg) inset}
@@ -74,6 +84,14 @@
       ? `html[data-theme],html{--accent:${c}!important;--accent-soft:${c}1f!important}.reader{--r-accent:${c}!important}` : '';
   }
   applyAccent();
+  // Covers per row on library and browse pages (blank = automatic). Saved on this device.
+  const COLS = 'omnireader:cols';
+  function applyCols() {
+    let n = 0; try { n = Number(localStorage.getItem(COLS)) || 0; } catch { /* */ }
+    if (n) { document.documentElement.dataset.omCols = String(n); document.documentElement.style.setProperty('--om-cols', String(n)); }
+    else { delete document.documentElement.dataset.omCols; document.documentElement.style.removeProperty('--om-cols'); }
+  }
+  applyCols();
 
   // ---------- Home banner ----------
   V().onHome(async dash => {
@@ -275,6 +293,18 @@
       for (const b of box.querySelectorAll('[data-c]')) b.classList.toggle('on', b.dataset.c === c); };
     box.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) set(b.dataset.c); });
     box.querySelector('input[type=color]').addEventListener('input', e => set(e.target.value));
+
+    // Covers per row
+    let cols = 0; try { cols = Number(localStorage.getItem(COLS)) || 0; } catch { /* */ }
+    box.insertAdjacentHTML('afterend', `<div class="om-cols"><b>Covers per row</b> <span class="settings-description">On My library, My books, My shows, search and browse pages. Saved on this device.</span>
+      <div class="row"><input type="range" min="3" max="20" step="1" value="${cols >= 4 ? cols : 3}" aria-label="Covers per row"><output></output>
+      <button type="button" class="text-link" data-auto>Automatic</button></div></div>`);
+    const cbox = box.nextElementSibling, range = cbox.querySelector('input'), out = cbox.querySelector('output');
+    const show = () => { const n = Number(range.value); out.textContent = n >= 4 ? `${n} a row` : 'Automatic'; };
+    const save = () => { const n = Number(range.value) >= 4 ? Number(range.value) : 0; try { n ? localStorage.setItem(COLS, String(n)) : localStorage.removeItem(COLS); } catch { /* */ } applyCols(); show(); };
+    range.addEventListener('input', save);
+    cbox.querySelector('[data-auto]').addEventListener('click', () => { range.value = '3'; save(); });
+    show();
   });
 
   // ---------- AniList cards (Discover + search) ----------
