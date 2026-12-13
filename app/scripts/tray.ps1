@@ -110,6 +110,14 @@ function Set-StartWithWindows([bool]$on) {
 function Add-Shortcuts {
     $marker = Join-Path $data 'tray-shortcuts-created'
     $renamed = Join-Path $data 'tray-shortcuts-sekai'
+    # If the folder was moved or renamed, point the existing Sekai shortcuts at this copy.
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        foreach ($pair in @(@('Programs', ''), @('Desktop', ''), @('Startup', '/background'))) {
+            $lnk = Join-Path ([Environment]::GetFolderPath($pair[0])) 'Sekai.lnk'
+            if ((Test-Path -LiteralPath $lnk) -and ($shell.CreateShortcut($lnk).Arguments -notlike "*$launcherVbs*")) { New-Shortcut $lnk $pair[1] }
+        }
+    } catch { Write-Log "Shortcut refresh: $($_.Exception.Message)" }
     if (Test-Path -LiteralPath $renamed) { return }
     try {
         $firstRun = -not (Test-Path -LiteralPath $marker)
