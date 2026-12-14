@@ -14,6 +14,10 @@
     games: '<line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/>',
     friends: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     stats: '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+    downloads: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+    settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+    sources: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+    more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   };
   // Sidebar: Home, Discover, Anime, YouTube, Friends, My library, Updates, Stats, Games.
   const TABS = [
@@ -67,8 +71,19 @@
     .sidebar.collapsed .om-edit-nav,.sidebar[data-collapsed=true] .om-edit-nav{display:none}
     .nav-item .om-badge{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#0b0c0e;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-sizing:border-box}
     .mobile-nav .nav-item .om-badge{position:absolute;top:4px;right:18%;margin:0}
-    @media(max-width:760px){.mobile-nav .nav-item[data-om-tab="anime"],.mobile-nav .nav-item[data-om-tab="updates"]{display:flex}
-      .mobile-nav .nav-item[href="/sources"]{display:none}}
+    .mobile-nav .om-more-btn{display:none;position:relative;border:0;background:none;font-family:inherit;font-size:11px;font-weight:500;line-height:inherit;cursor:pointer}
+    /* Phones: Home, Discover, Anime, Library and More in the bar; everything else in the More sheet. */
+    @media(max-width:760px){.mobile-nav .nav-item[data-om-tab="anime"]{display:flex}
+      .mobile-nav .nav-item[href="/sources"],.mobile-nav .nav-item[href="/downloads"],.mobile-nav .nav-item[href="/settings"]{display:none}
+      .mobile-nav .om-more-btn{display:flex}}
+    .om-sheet-bg{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.55);backdrop-filter:blur(2px)}
+    .om-sheet{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:201;padding:16px 14px 14px;border:1px solid var(--border);border-radius:22px;background:var(--surface);box-shadow:0 20px 60px rgba(0,0,0,.5)}
+    .om-sheet h2{margin:0 4px 12px;font-size:14px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+    .om-sheet .g{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+    .om-sheet a{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border-radius:14px;background:var(--surface-raised);color:var(--text);text-decoration:none;font-size:12px;font-weight:600;text-align:center}
+    .om-sheet a.on{color:var(--accent);outline:1px solid var(--accent)}
+    .om-sheet a svg{width:22px;height:22px}
+    .om-sheet a .om-badge{position:absolute;top:6px;right:8px}
   `;
   document.head.appendChild(css);
 
@@ -107,8 +122,43 @@
         const before = nav.querySelector(`.nav-item[href="${tab.after}"]`);
         if (before) before.after(a); else nav.appendChild(a);
       }
+      if (nav.classList.contains('mobile-nav') && !nav.querySelector('.om-more-btn')) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'nav-item om-more-btn'; b.setAttribute('aria-label', 'More');
+        b.innerHTML = `${icon('more')}<span>More</span><b class="om-badge" hidden></b>`;
+        b.addEventListener('click', openMore);
+        nav.appendChild(b);
+      } else if (nav.classList.contains('mobile-nav')) nav.appendChild(nav.querySelector('.om-more-btn'));
     }
+    moreBadge();
   }
+  // Phones: everything that isn't in the bottom bar.
+  const PHONE_MORE = [
+    ['updates', 'Updates', '/#/updates'], ['stats', 'Stats', '/#/stats'], ['games', 'Games', '/#/games'], ['youtube', 'YouTube', '/#/youtube'],
+    ['friends', 'Friends', '/#/friends'], ['collection', 'My library', '/#/collection'], ['calendar', 'This week', '/#/calendar'], ['downloads', 'Offline', '/downloads'],
+    ['sources', 'Sources', '/sources'], ['settings', 'Settings', '/settings'],
+  ];
+  function moreBadge() {
+    const n = PHONE_MORE.reduce((sum, [id]) => sum + (badges[id] || 0), 0);
+    for (const b of document.querySelectorAll('.om-more-btn .om-badge')) { b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n); }
+  }
+  function closeMore() { document.querySelector('.om-sheet-bg')?.remove(); document.querySelector('.om-sheet')?.remove(); }
+  function openMore() {
+    if (document.querySelector('.om-sheet')) { closeMore(); return; }
+    const here = location.hash ? location.hash.split('?')[0] : location.pathname;
+    const bg = document.createElement('div'); bg.className = 'om-sheet-bg'; bg.addEventListener('click', closeMore);
+    const sheet = document.createElement('div'); sheet.className = 'om-sheet'; sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-label', 'More');
+    sheet.innerHTML = `<h2>More</h2><div class="g">${PHONE_MORE.map(([id, label, path]) => `<a href="${path}" data-path="${path}" class="${(path.startsWith('/#') ? '/' + here === path || here === path.slice(1) : here === path) ? 'on' : ''}">${icon(id)}<span>${label}</span>${badges[id] ? `<b class="om-badge">${badges[id] > 99 ? '99+' : badges[id]}</b>` : ''}</a>`).join('')}</div>`;
+    sheet.addEventListener('click', e => {
+      const a = e.target.closest('a[data-path]'); if (!a) return;
+      e.preventDefault(); closeMore();
+      const path = a.dataset.path;
+      if (path.startsWith('/#')) go(path);
+      else { const link = document.querySelector(`.mobile-nav .nav-item[href="${path}"], .main-nav .nav-item[href="${path}"]`); if (link) link.click(); else location.href = path; }
+    });
+    document.body.append(bg, sheet);
+  }
+  addEventListener('hashchange', closeMore); addEventListener('popstate', closeMore);
 
   // Add-on pages take the app's own margins (which change with screen size) and page-heading
   // block, so they line up with Home, My books, Discover and Settings.
@@ -328,6 +378,7 @@
     badge(id, count) {
       for (const b of document.querySelectorAll(`[data-om-tab="${id}"] .om-badge`)) { b.hidden = !count; b.textContent = count > 99 ? '99+' : String(count || ''); }
       badges[id] = count;
+      moreBadge();
     },
     go,
     api: async (path, options = {}) => {
