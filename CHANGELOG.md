@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-14
+- **Stremio on iPhone/iPad:** the watch button opens Stremio Web there (iOS has no Stremio app, so the app link gave "address is invalid"). The app link is still underneath.
 - **Discord status from a server:** the server's Settings → Discord gives a private bridge link. Paste it into the Sekai on your PC and, whenever the PC is on with Discord open, it shows what you're reading or watching on the server (from any device) on your profile.
 - **Friends on your server:** `sudo sekai-friend add <name>` gives a friend their own Sekai on your server (own library, password and connections) at their own address on your tailnet; `list`, `password` and `remove` too. Update now and the nightly update restart their copies onto the new version.
 - **Update now (server):** Settings → This server → Updates shows the version, checks GitHub for updates, lists what's new and installs it with one tap. The nightly 04:20 update still runs.
