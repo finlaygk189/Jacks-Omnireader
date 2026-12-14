@@ -436,11 +436,13 @@
       const type = m.format === 'MOVIE' ? 'movie' : 'series';
       const id = imdb || `kitsu:${kitsu}`;
       const app = `stremio:///detail/${type}/${encodeURIComponent(id)}`, web = `https://web.stremio.com/#/detail/${type}/${encodeURIComponent(id)}`;
-      // iPhone and iPad have no Stremio app to open (Safari just says the address is invalid), so use Stremio Web there.
+      // The iPhone/iPad Stremio app doesn't take links from other apps (Safari says the address is invalid), so use Stremio Web there.
       const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-      const [main, alt, altLabel] = ios ? [web, app, 'or the Stremio app'] : [app, web, 'or Stremio Web ↗'];
-      stremioBox.innerHTML = `<a class="btn" href="${esc(main)}"${ios ? ' target="_blank" rel="noopener"' : ''} style="width:100%;justify-content:center;background:#7b5bf5;border-color:#7b5bf5;color:#fff">▶ ${ios ? 'Watch on Stremio Web' : 'Open in Stremio'}</a>
-        <a class="note" href="${esc(alt)}"${ios ? '' : ' target="_blank" rel="noopener"'} style="display:block;text-align:center;margin-top:6px;color:var(--muted)">${altLabel}</a>
+      stremioBox.innerHTML = (ios
+        ? `<a class="btn" href="${esc(web)}" target="_blank" rel="noopener" style="width:100%;justify-content:center;background:#7b5bf5;border-color:#7b5bf5;color:#fff">▶ Watch on Stremio Web</a>
+        <p class="note" style="margin:6px 0 0;text-align:center">In the Stremio app, search for <b>${esc(titleOf(m))}</b>: it can't be opened from here.</p>`
+        : `<a class="btn" href="${esc(app)}" style="width:100%;justify-content:center;background:#7b5bf5;border-color:#7b5bf5;color:#fff">▶ Open in Stremio</a>
+        <a class="note" href="${esc(web)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:6px;color:var(--muted)">or Stremio Web ↗</a>`) + `
         ${imdb && m.format !== 'MOVIE' && related.some(e => e.relationType === 'PREQUEL') ? '<p class="note" style="margin:6px 0 0">Stremio lists every season together; pick this season there.</p>' : ''}`;
       // Tell the Discord status what you've gone to watch (Stremio itself can't tell OmniReader).
       // Stremio lists every season together, so if you've finished this one you're most likely on the next TV season.
