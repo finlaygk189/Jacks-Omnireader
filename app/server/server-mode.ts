@@ -10,6 +10,7 @@ import JSZip from 'jszip';
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from 'node:fs';
 import { dirname, join, normalize, sep } from 'node:path';
+import { execFile } from 'node:child_process';
 
 export const serverMode = () => process.env.SEKAI_SERVER === '1';
 const COOKIE = 'sekai_session';
@@ -163,4 +164,52 @@ export async function applyPendingImport(dataDir: string) {
   }
   rmSync(file, { force: true });
   console.log('Sekai: imported your library from the PC.');
+}
+
+/** Server mode: Settings → This server → Check for updates / Update now. Pulls the latest Sekai from
+ * GitHub as the service's own user (it owns the install), then exits so systemd starts the new version. */
+export function installUpdater(app: Express) {
+  const run = (cmd: string, args: string[], timeout = 120_000) => new Promise<string>((done, fail) =>
+    execFile(cmd, args, { cwd: process.cwd(), timeout, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) =>
+      error ? fail(new Error((stderr || error.message).trim().split('\n').pop() || 'Update failed.')) : done(stdout.trim())));
+  const git = (...args: string[]) => run('git', args);
+  let busy = false;
+  const guard = (req: Request, res: Response) => {
+    if (req.get('X-OmniReader') !== '1') { res.status(400).json({ error: { message: 'Bad request.' } }); return false; }
+    if (busy) { res.status(409).json({ error: { message: 'An update is already running.' } }); return false; }
+    return true;
+  };
+  const check = async () => {
+    await git('fetch', '--depth', '50', 'origin', 'main');
+    const [head, latest] = [await git('rev-parse', 'HEAD'), await git('rev-parse', 'FETCH_HEAD')];
+    const changes = head === latest ? [] : (await git('log', '--format=%s', 'HEAD..FETCH_HEAD').catch(() => '')).split('\n').filter(Boolean);
+    return { current: head.slice(0, 7), latest: latest.slice(0, 7), upToDate: head === latest, changes: changes.slice(0, 20), behind: changes.length };
+  };
+  app.get('/api/sekai/version', async (_req, res) => {
+    try { res.json({ current: (await git('rev-parse', 'HEAD')).slice(0, 7), date: await git('log', '-1', '--format=%cI') }); }
+    catch { res.json({ current: null }); }
+  });
+  app.post('/api/sekai/update/check', async (req, res) => {
+    if (!guard(req, res)) return;
+    busy = true;
+    try { res.json(await check()); }
+    catch (error: any) { res.status(502).json({ error: { message: `Couldn't reach GitHub: ${error.message}` } }); }
+    finally { busy = false; }
+  });
+  app.post('/api/sekai/update', async (req, res) => {
+    if (!guard(req, res)) return;
+    busy = true;
+    try {
+      const state = await check();
+      if (state.upToDate) { res.json({ ...state, restarting: false }); return; }
+      const lock = () => { try { return readFileSync('package-lock.json', 'utf8'); } catch { return ''; } };
+      const before = lock();
+      await git('reset', '--hard', 'FETCH_HEAD');
+      if (lock() !== before) await run('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund'], 10 * 60_000);
+      res.json({ ...state, restarting: true });
+      setTimeout(() => process.exit(0), 800);
+    } catch (error: any) {
+      res.status(500).json({ error: { message: error.message || 'Update failed.' } });
+    } finally { busy = false; }
+  });
 }

@@ -17,7 +17,7 @@ import { backupRoutes } from './backups';
 import { librarySync } from './library-sync';
 import { steamRoutes } from './steam';
 import { traktRoutes } from './trakt';
-import { serverMode, installServerGate, installImport, buildExport } from './server-mode';
+import { serverMode, installServerGate, installImport, installUpdater, buildExport } from './server-mode';
 import { discordRoutes } from './discord';
 import { createRatingsService, preferLiveRating } from './ratings';
 import { groupTitles } from '../shared/title-groups';
@@ -409,7 +409,7 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api/anilist-library', alLibrary.router);
   // Sekai: move your library to a server. The PC makes the file; the server takes it.
   app.get('/api/sekai/mode', (_req, res) => res.json({ server: serverMode() }));
-  if (serverMode()) installImport(app, dataDir);
+  if (serverMode()) { installImport(app, dataDir); installUpdater(app); }
   else app.get('/api/sekai/export', async (req, res) => {
     const phone = app.locals.phoneAccess as PhoneAccess | undefined;
     if (!loopback(req.socket.remoteAddress) || (phone && !phone.isLocalControl(req))) { res.status(403).json({ error: { message: 'Export from the PC itself.' } }); return; }

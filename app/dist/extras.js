@@ -296,8 +296,38 @@
       for (const c of main.querySelectorAll('.settings-card')) if (/phone access/i.test(c.querySelector('h2')?.textContent || '')) c.hidden = true;
       box.innerHTML = `<h2>This server</h2><p class="settings-description">Sekai is running on your server, so your PC can stay off. Discord status needs the Discord app on the same machine, so it only works when Sekai runs on your PC; Discord channel alerts still work.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px"><label class="button button-outline" style="cursor:pointer">Import from your PC…<input type="file" accept=".zip" hidden data-file></label>
-        <form method="post" action="/sekai-logout" style="margin:0"><button class="button button-outline" type="submit">Sign out</button></form><span class="settings-description" data-msg></span></div>`;
+        <form method="post" action="/sekai-logout" style="margin:0"><button class="button button-outline" type="submit">Sign out</button></form><span class="settings-description" data-msg></span></div>
+        <h3 style="margin:22px 0 4px;font-size:15px">Updates</h3><p class="settings-description" data-ver>Sekai checks GitHub for updates every night at 04:20.</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px"><button class="button button-outline" type="button" data-check>Check for updates</button><button class="button" type="button" data-update hidden>Update now</button><span class="settings-description" data-umsg></span></div>
+        <ul class="settings-description" data-changes style="margin:10px 0 0;padding-left:18px" hidden></ul>`;
       const msg = box.querySelector('[data-msg]');
+      const umsg = box.querySelector('[data-umsg]'), upBtn = box.querySelector('[data-update]'), checkBtn = box.querySelector('[data-check]'), list = box.querySelector('[data-changes]');
+      const ago = iso => { const d = Math.round((Date.now() - new Date(iso)) / 86400000); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
+      fetch('/api/sekai/version').then(r => r.json()).then(v => { if (v.current) box.querySelector('[data-ver]').textContent = `Version ${v.current}, from ${ago(v.date)}. Sekai also checks for updates every night at 04:20.`; }).catch(() => {});
+      const post = async url => { const r = await fetch(url, { method: 'POST', headers: { 'X-OmniReader': '1' }, credentials: 'same-origin' }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error?.message || 'Something went wrong.'); return j; };
+      checkBtn.addEventListener('click', async () => {
+        checkBtn.disabled = true; umsg.textContent = 'Checking…'; list.hidden = true; upBtn.hidden = true;
+        try {
+          const s = await post('/api/sekai/update/check');
+          if (s.upToDate) umsg.textContent = 'You have the latest version.';
+          else {
+            umsg.textContent = `${s.behind} update${s.behind === 1 ? '' : 's'} available.`;
+            list.innerHTML = s.changes.map(c => `<li>${V().esc(c)}</li>`).join(''); list.hidden = false; upBtn.hidden = false;
+          }
+        } catch (error) { umsg.textContent = error.message; }
+        checkBtn.disabled = false;
+      });
+      upBtn.addEventListener('click', async () => {
+        upBtn.disabled = checkBtn.disabled = true; umsg.textContent = 'Updating… this can take a minute.';
+        try {
+          const s = await post('/api/sekai/update');
+          if (!s.restarting) { umsg.textContent = 'You have the latest version.'; upBtn.hidden = true; upBtn.disabled = checkBtn.disabled = false; return; }
+          umsg.textContent = 'Updated. Restarting Sekai…';
+          await new Promise(res => setTimeout(res, 3000));
+          for (let i = 0; i < 60; i++) { if (await fetch('/api/health').then(x => x.ok).catch(() => false)) { location.reload(); return; } await new Promise(res => setTimeout(res, 2000)); }
+          umsg.textContent = 'Sekai is taking a while to restart. Reload the page in a minute.';
+        } catch (error) { umsg.textContent = error.message; upBtn.disabled = checkBtn.disabled = false; }
+      });
       box.querySelector('[data-file]').addEventListener('change', async e => {
         const file = e.target.files[0]; if (!file) return;
         if (!confirm('Replace everything on this server with the library from your PC?')) return;

@@ -2,6 +2,10 @@
 
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
+## 2026-12-14
+- **Update now (server):** Settings → This server → Updates shows the version, checks GitHub for updates, lists what's new and installs it with one tap. The nightly 04:20 update still runs.
+- **Moving to a server keeps your manga working:** the export pauses the comic engine for a few seconds so its database (which your saved manga point at) comes across, and skips files Windows keeps locked instead of failing.
+
 ## 2026-12-13
 - **Sekai Wrapped:** your year from AniList (chapters, episodes, hours, top reads and watches, genres, month by month), plus Spotify's past year, Steam and Trakt totals. Save it as an image. In Stats → Wrapped.
 - **Up next on Home:** new chapters, the next episode of what you're watching and new videos from your YouTube channels, in one row. It replaces the separate New chapters and Continue watching rows.
