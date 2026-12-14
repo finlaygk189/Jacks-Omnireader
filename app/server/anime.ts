@@ -190,8 +190,43 @@ export function animeRoutes(db: DB) {
       for (; next < to * 1000; next += gap, number = number != null ? number + 1 : null)
         if (next >= from * 1000) manga.push({ kind: 'manga', at: next, estimated: true, chapter: number, gapDays: r.gap_days, titleId: r.title_id, title: t.title || 'Unknown', coverUrl: t.coverUrl });
     }
-    res.json({ items: [...anime, ...manga].sort((a, b) => a.at - b.at) });
+    const suggested = req.query.suggest === '1' ? await suggestions(uid(req), from, to).catch(() => []) : [];
+    res.json({ items: [...anime, ...manga, ...suggested].sort((a, b) => a.at - b.at) });
   });
+  // Shows airing in the range that aren't on your list, ranked by how well their genres match what you watch
+  // (weighted by your scores) and how popular they are. AniList has no release schedule for manga, so anime only.
+  async function suggestions(user: string, from: number, to: number) {
+    const list = db.prepare("SELECT media_id,status,score FROM jacks_anime_list WHERE user_id=?").all(user) as any[];
+    const onList = new Set(list.map(r => Number(r.media_id)));
+    const liked = list.filter(r => r.status !== 'DROPPED' && r.status !== 'PLANNING');
+    if (liked.length < 3) return [];
+    const weight = new Map<number, number>(liked.map(r => [Number(r.media_id), r.score ? Math.max(0.2, (Number(r.score) - 4) / 6) : 0.6]));
+    const genres: Record<string, number> = {};
+    const ids = [...weight.keys()];
+    for (let i = 0; i < ids.length && i < 400; i += 50) {
+      const data = await anilist('query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:ANIME){id genres}}}', { ids: ids.slice(i, i + 50) }, 24 * 3600_000);
+      for (const m of data.Page.media) for (const g of m.genres || []) genres[g] = (genres[g] || 0) + (weight.get(m.id) || 0.5);
+    }
+    const total = Object.values(genres).reduce((a, b) => a + b, 0) || 1;
+    const shows = new Map<number, { m: any; eps: any[] }>();
+    for (let page = 1; page <= 4; page++) {
+      const data = await anilist(`query($from:Int,$to:Int,$p:Int){Page(page:$p,perPage:50){pageInfo{hasNextPage} airingSchedules(airingAt_greater:$from,airingAt_lesser:$to,sort:TIME){
+        airingAt episode media{id episodes format isAdult popularity averageScore genres countryOfOrigin title{english userPreferred} coverImage{large}}}}}`, { from, to, p: page }, 3 * 3600_000);
+      for (const a of data.Page.airingSchedules) {
+        const m = a.media;
+        if (!m || m.isAdult || onList.has(m.id) || !['TV', 'TV_SHORT', 'ONA'].includes(m.format) || m.countryOfOrigin === 'CN') continue;
+        if (!shows.has(m.id)) shows.set(m.id, { m, eps: [] });
+        shows.get(m.id)!.eps.push(a);
+      }
+      if (!data.Page.pageInfo?.hasNextPage) break;
+    }
+    const scored = [...shows.values()].map(({ m, eps }) => {
+      const match = (m.genres || []).reduce((sum: number, g: string) => sum + (genres[g] || 0) / total, 0);
+      return { m, eps, score: match * Math.sqrt(m.popularity || 1) * (m.averageScore ? m.averageScore / 70 : 0.9) };
+    }).filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 10);
+    return scored.flatMap(({ m, eps }) => eps.map(a => ({ kind: 'anime', suggested: true, at: a.airingAt * 1000, episode: a.episode, total: m.episodes, mediaId: m.id,
+      title: m.title.english || m.title.userPreferred, coverUrl: m.coverImage?.large, genres: (m.genres || []).slice(0, 2) })));
+  }
   // Small per-profile settings for add-on pages (e.g. YouTube channels you follow).
   db.exec('CREATE TABLE IF NOT EXISTS jacks_prefs(user_id TEXT NOT NULL, key TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(user_id,key))');
   const PREF_KEYS = z.enum(['youtube', 'friends']);

@@ -456,7 +456,17 @@
         const known = m.format !== 'MOVIE' && own?.status !== 'COMPLETED' && (sequel || !m.episodes || next <= m.episodes);
         window.dispatchEvent(new CustomEvent('omnireader:stremio-watch', { detail: { mediaId: id, title, episode: known ? next : null, minutes: m.duration || 24 } }));
       };
-      for (const a of stremioBox.querySelectorAll('a')) a.addEventListener('click', watchingNow);
+      // Only once Stremio actually opens (this page loses focus or is hidden). A tap that goes nowhere, like a link
+      // the phone can't open, or just visiting this page, shouldn't put "Watching" on your Discord.
+      const whenStremioOpens = () => {
+        let done = false;
+        const stop = () => { done = true; removeEventListener('blur', go); document.removeEventListener('visibilitychange', vis); clearTimeout(timer); };
+        const go = () => { if (!done) { stop(); void watchingNow(); } };
+        const vis = () => { if (document.hidden) go(); };
+        addEventListener('blur', go); document.addEventListener('visibilitychange', vis);
+        const timer = setTimeout(stop, 4000);
+      };
+      for (const a of stremioBox.querySelectorAll('a')) a.addEventListener('click', whenStremioOpens);
     }).catch(() => {});
 
     // Free episodes from official channels
