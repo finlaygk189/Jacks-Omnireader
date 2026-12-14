@@ -96,7 +96,7 @@
     .om-an .services input{width:14px;height:14px;margin:0}
     .om-an details.svc{margin:-8px 0 22px}
     .om-an details.svc summary{cursor:pointer;color:var(--muted);font-size:13px}
-    @media(max-width:980px){.om-an .cols{grid-template-columns:1fr}}
+    @media(max-width:980px){.om-an .cols{grid-template-columns:1fr}.om-an .cols>aside{order:-1}}
     @media(max-width:640px){.om-an .top{flex-direction:column;align-items:flex-start}.om-an .top .poster{width:130px}.om-an .hero{margin:-18px -16px 0;padding:90px 16px 0}}
   `;
   document.head.appendChild(css);

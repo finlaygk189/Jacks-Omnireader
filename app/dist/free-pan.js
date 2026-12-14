@@ -8,7 +8,9 @@
   let drag = null;
 
   const style = document.createElement('style');
-  style.textContent = '.reader-viewport .reader-comic{translate:var(--om-pan-x,0px) 0}';
+  style.textContent = '.reader-viewport .reader-comic{translate:var(--om-pan-x,0px) 0}'
+    // Phones: pages fit the width, so a finger scroll should only go up and down (no sideways wobble).
+    + '@media (max-width:760px){.reader-viewport.reader-pan-enabled:not(.reader-paged){overflow-x:hidden;touch-action:pan-y pinch-zoom;overscroll-behavior-x:none}}';
   document.head.appendChild(style);
 
   const offsetOf = v => parseFloat(v.style.getPropertyValue('--om-pan-x')) || 0;

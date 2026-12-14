@@ -3,6 +3,8 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-14
+- **Reading on a phone:** pages fit the screen width again. The comic zoom and "original size" settings are shared by all your devices, so a zoom set on a big monitor made pages wider than a phone; phones now cap it at fit-to-width. Finger scrolling in the vertical reader only moves up and down (no sideways wobble).
+- **Anime pages on a phone:** Your progress and Where to watch come first, above Free on YouTube and About.
 - **Stremio on iPhone/iPad:** the watch button opens Stremio Web there, because iPhone has no Stremio app for the link to open (Safari said "address is invalid"). Links open in Safari, so it also says what to search for if you use Stremio Web from your home screen.
 - **Discord status from a server:** the server's Settings → Discord gives a private bridge link. Paste it into the Sekai on your PC and, whenever the PC is on with Discord open, it shows what you're reading or watching on the server (from any device) on your profile.
 - **Friends on your server:** `sudo sekai-friend add <name>` gives a friend their own Sekai on your server (own library, password and connections) at their own address on your tailnet; `list`, `password` and `remove` too. Update now and the nightly update restart their copies onto the new version.
