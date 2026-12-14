@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-14
+- **Friends on your server:** `sudo sekai-friend add <name>` gives a friend their own Sekai on your server (own library, password and connections) at their own address on your tailnet; `list`, `password` and `remove` too. Update now and the nightly update restart their copies onto the new version.
 - **Update now (server):** Settings → This server → Updates shows the version, checks GitHub for updates, lists what's new and installs it with one tap. The nightly 04:20 update still runs.
 - **Moving to a server keeps your manga working:** the export pauses the comic engine for a few seconds so its database (which your saved manga point at) comes across, and skips files Windows keeps locked instead of failing.
 

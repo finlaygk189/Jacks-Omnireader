@@ -13,7 +13,10 @@ import { dirname, join, normalize, sep } from 'node:path';
 import { execFile } from 'node:child_process';
 
 export const serverMode = () => process.env.SEKAI_SERVER === '1';
-const COOKIE = 'sekai_session';
+/** Set for a friend's copy (see deploy/friend.sh). Copies share one host name, and cookies ignore the port,
+ * so each copy keeps its sign-in under its own cookie name. */
+export const sekaiInstance = () => /^[a-z][a-z0-9-]{0,19}$/.test(process.env.SEKAI_INSTANCE || '') ? process.env.SEKAI_INSTANCE! : '';
+const COOKIE = sekaiInstance() ? `sekai_session_${sekaiInstance()}` : 'sekai_session';
 const YEAR = 365 * 86400_000;
 
 type Secrets = { salt: string; hash: string; secret: string };
@@ -206,6 +209,8 @@ export function installUpdater(app: Express) {
       const before = lock();
       await git('reset', '--hard', 'FETCH_HEAD');
       if (lock() !== before) await run('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund'], 10 * 60_000);
+      // Friends' copies run the same files: restart them onto the new version too (allowed by deploy/friend.sh).
+      await run('sudo', ['-n', '/usr/bin/systemctl', 'restart', 'sekai-friend@*'], 60_000).catch(() => {});
       res.json({ ...state, restarting: true });
       setTimeout(() => process.exit(0), 800);
     } catch (error: any) {

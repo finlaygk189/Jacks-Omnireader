@@ -303,7 +303,8 @@
       const msg = box.querySelector('[data-msg]');
       const umsg = box.querySelector('[data-umsg]'), upBtn = box.querySelector('[data-update]'), checkBtn = box.querySelector('[data-check]'), list = box.querySelector('[data-changes]');
       const ago = iso => { const d = Math.round((Date.now() - new Date(iso)) / 86400000); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
-      fetch('/api/sekai/version').then(r => r.json()).then(v => { if (v.current) box.querySelector('[data-ver]').textContent = `Version ${v.current}, from ${ago(v.date)}. Sekai also checks for updates every night at 04:20.`; }).catch(() => {});
+      if (m.friend) { checkBtn.parentElement.remove(); list.remove(); box.querySelector('[data-ver]').textContent = 'Updates are installed by whoever runs this server, usually overnight.'; }
+      else fetch('/api/sekai/version').then(r => r.json()).then(v => { if (v.current) box.querySelector('[data-ver]').textContent = `Version ${v.current}, from ${ago(v.date)}. Sekai also checks for updates every night at 04:20.`; }).catch(() => {});
       const post = async url => { const r = await fetch(url, { method: 'POST', headers: { 'X-OmniReader': '1' }, credentials: 'same-origin' }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error?.message || 'Something went wrong.'); return j; };
       checkBtn.addEventListener('click', async () => {
         checkBtn.disabled = true; umsg.textContent = 'Checking…'; list.hidden = true; upBtn.hidden = true;

@@ -10,4 +10,5 @@ OLD_LOCK=$(sha1sum "$DIR/app/package-lock.json" | cut -d' ' -f1)
 as git -C "$DIR" reset --hard FETCH_HEAD
 if [ "$OLD_LOCK" != "$(sha1sum "$DIR/app/package-lock.json" | cut -d' ' -f1)" ]; then (cd "$DIR/app" && as npm ci --omit=dev --no-audit --no-fund); fi
 systemctl restart sekai
+systemctl restart 'sekai-friend@*' 2>/dev/null || true
 echo "Sekai updated."

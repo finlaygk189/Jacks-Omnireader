@@ -53,6 +53,16 @@ Sekai can run on a small server instead of your PC, for example Oracle Cloud's f
 
 The server updates itself from GitHub every night. Change the password with `cd /opt/sekai/app && DATA_DIR=/opt/sekai/data npm run password`. Discord status needs Sekai on your PC; everything else works on the server.
 
+### Friends on your server
+
+Each friend gets their own Sekai on your server, with a separate library, password and connections. On the server:
+
+```
+sudo bash /opt/sekai/deploy/friend.sh add alex    # then: sudo sekai-friend list / password alex / remove alex
+```
+
+It prints their link (`https://sekai.<tailnet>.ts.net:8443`). Share the `sekai` machine with them in the Tailscale admin (Machines → ⋯ → Share); they install Tailscale, accept, open the link and sign in. "Update now" in your Sekai updates their copies too. Each copy uses about 1 GB of memory.
+
 ### On a Mac
 
 Sekai's server also runs on macOS, without the tray icon.
