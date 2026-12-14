@@ -440,7 +440,7 @@
       const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       stremioBox.innerHTML = (ios
         ? `<a class="btn" href="${esc(web)}" target="_blank" rel="noopener" style="width:100%;justify-content:center;background:#7b5bf5;border-color:#7b5bf5;color:#fff">▶ Watch on Stremio Web</a>
-        <p class="note" style="margin:6px 0 0;text-align:center">In the Stremio app, search for <b>${esc(titleOf(m))}</b>: it can't be opened from here.</p>`
+        <p class="note" style="margin:6px 0 0;text-align:center">Using Stremio from your home screen? Search for <b>${esc(titleOf(m))}</b> there: links always open in Safari.</p>`
         : `<a class="btn" href="${esc(app)}" style="width:100%;justify-content:center;background:#7b5bf5;border-color:#7b5bf5;color:#fff">▶ Open in Stremio</a>
         <a class="note" href="${esc(web)}" target="_blank" rel="noopener" style="display:block;text-align:center;margin-top:6px;color:var(--muted)">or Stremio Web ↗</a>`) + `
         ${imdb && m.format !== 'MOVIE' && related.some(e => e.relationType === 'PREQUEL') ? '<p class="note" style="margin:6px 0 0">Stremio lists every season together; pick this season there.</p>' : ''}`;
