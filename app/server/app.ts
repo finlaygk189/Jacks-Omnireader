@@ -413,7 +413,13 @@ export function createApp(options: AppOptions = {}) {
   else app.get('/api/sekai/export', async (req, res) => {
     const phone = app.locals.phoneAccess as PhoneAccess | undefined;
     if (!loopback(req.socket.remoteAddress) || (phone && !phone.isLocalControl(req))) { res.status(403).json({ error: { message: 'Export from the PC itself.' } }); return; }
-    const buffer = await buildExport(dataDir, file => db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`));
+    // The comic engine keeps its database locked while it runs (Windows refuses to read it),
+    // and saved manga point at rows in that database. Pause the engine for the copy.
+    const pause = comics.runtime.configured;
+    if (pause) { await comics.runtime.close().catch(() => {}); await new Promise(done => setTimeout(done, 1500)); }
+    let buffer: Buffer;
+    try { buffer = await buildExport(dataDir, file => db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`)); }
+    finally { if (pause) void comics.restart().catch(() => {}); }
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="Sekai export ${new Date().toISOString().slice(0, 10)}.zip"`);
     res.send(buffer);
