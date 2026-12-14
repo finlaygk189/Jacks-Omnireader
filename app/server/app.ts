@@ -391,7 +391,7 @@ export function createApp(options: AppOptions = {}) {
   // Jacks-Omnireader: Anime tab and per-profile stats.
   app.use('/api/anime', animeRoutes(db));
   app.use('/api/stats', statsRoutes(db));
-  const discord = discordRoutes(db, dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)));
+  const discord = discordRoutes(db, dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)), serverMode());
   app.use('/api/discord', discord.router);
   const chapterUpdates = updatesRoutes(db, {
     getProvider, remember: rememberChapter, onNew: (uid, titleId, chapters) => { void discord.newChapters(uid, titleId, chapters).catch(() => {}); },

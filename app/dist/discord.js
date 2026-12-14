@@ -74,17 +74,29 @@
     if (!s || main.querySelector('.om-dc')) return;
     const box = document.createElement('section');
     box.className = 'settings-card om-dc';
+    let bridgeLink = '';
     const draw = (msg = '', bad = false) => {
       const x = settings;
       box.innerHTML = `<h2>Discord</h2>
         <h3>Status on your profile</h3>
-        <p class="settings-description">Shows what you're reading or watching on your Discord profile, through the Discord app on this PC (works when you read on your phone too).</p>
+        ${x.server ? `<p class="settings-description">This server has no Discord app beside it, so the Sekai on your PC shows your status for it, whenever your PC is on with Discord open. It works when you read on your phone too.</p>
+        <ol><li>Click <b>Get bridge link</b> and copy it.</li>
+          <li>On your PC (with Tailscale on), open Sekai at <b>127.0.0.1:3000</b> → Settings → Discord, paste it under <b>Sekai on a server?</b> and Save.</li></ol>
+        <div class="row"><button type="button" class="button button-outline" data-key>${x.bridgeKey ? 'Get a new bridge link' : 'Get bridge link'}</button></div>
+        ${bridgeLink ? `<div class="row"><input type="text" readonly data-link value="${esc(bridgeLink)}"><button type="button" class="button button-outline" data-copy>Copy</button></div><p class="st">Keep it private. Getting a new link stops the old one working.</p>` : ''}
+        <div class="row"><label class="ck"><input type="checkbox" data-presence ${x.presence ? 'checked' : ''}> Show my status</label>
+          <label class="ck"><input type="checkbox" data-titles ${x.showTitles ? 'checked' : ''}> Show titles and chapters (off: just "Reading manga")</label></div>
+        <p class="st ${x.presence ? (x.bridgeSeen != null && x.bridgeSeen < 60_000 ? 'ok' : 'bad') : ''}">${!x.presence ? 'Off' : x.bridgeSeen != null && x.bridgeSeen < 60_000 ? '● Your PC is showing your status' : x.bridgeKey ? '● Waiting for your PC (on, with Sekai and Discord running and the bridge link pasted)' : '● Not set up yet'}</p>`
+        : `<p class="settings-description">Shows what you're reading or watching on your Discord profile, through the Discord app on this PC (works when you read on your phone too).</p>
         <ol><li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a> → <b>New Application</b>, name it <b>Sekai</b> (that name is what your profile shows).</li>
           <li>Copy its <b>Application ID</b> and paste it here.</li></ol>
         <div class="row"><input type="text" data-app placeholder="Application ID" value="${esc(x.appId)}"></div>
         <div class="row"><label class="ck"><input type="checkbox" data-presence ${x.presence ? 'checked' : ''}> Show my status</label>
           <label class="ck"><input type="checkbox" data-titles ${x.showTitles ? 'checked' : ''}> Show titles and chapters (off: just "Reading manga")</label></div>
         <p class="st ${x.presence ? (x.connected ? 'ok' : 'bad') : ''}">${x.presence ? (x.connected ? '● Connected to Discord' : `● Not connected${x.error ? `: ${esc(x.error)}` : ''}`) : 'Off'}</p>
+        <p class="settings-description" style="margin-top:12px"><b>Sekai on a server?</b> Paste the bridge link from the server's Settings → Discord to show what you read there. Keep Sekai running on this PC for it.</p>
+        <div class="row"><input type="text" data-bridge placeholder="${x.bridge ? 'Bridge link saved (paste a new one to replace)' : 'https://sekai.….ts.net/#sekai-bridge=…'}" value="">${x.bridge ? '<button type="button" class="text-link" data-unbridge>Remove bridge</button>' : ''}</div>
+        ${x.bridge ? `<p class="st ${x.bridge.ok ? 'ok' : 'bad'}">${x.bridge.ok ? `● Bridged to ${esc(x.bridge.url.replace(/^https:\/\//, ''))}` : `● Bridge not working${x.bridge.error ? `: ${esc(x.bridge.error)}` : ' yet'}`}</p>` : ''}`}
         <h3>Alerts in a channel</h3>
         <p class="settings-description">Posts new chapters (series in your library) and new episodes (shows you're watching) to a Discord channel. In Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.</p>
         <div class="row"><input type="text" data-hook placeholder="${x.webhook ? 'Webhook saved (paste a new one to replace)' : 'https://discord.com/api/webhooks/…'}" value=""></div>
@@ -96,16 +108,24 @@
     draw();
     anchor.after(box);
     const save = async extra => {
-      const body = { appId: box.querySelector('[data-app]').value.trim(), presence: box.querySelector('[data-presence]').checked, showTitles: box.querySelector('[data-titles]').checked,
+      const body = { ...(box.querySelector('[data-app]') ? { appId: box.querySelector('[data-app]').value.trim() } : {}), presence: box.querySelector('[data-presence]').checked, showTitles: box.querySelector('[data-titles]').checked,
         chapterAlerts: box.querySelector('[data-ch]').checked, episodeAlerts: box.querySelector('[data-ep]').checked, ...extra };
       const hook = box.querySelector('[data-hook]').value.trim();
       if (hook) body.webhook = hook;
+      const bridge = box.querySelector('[data-bridge]')?.value.trim();
+      if (bridge) body.bridge = bridge;
       try { settings = await api('/api/discord', { method: 'PUT', body }); draw('Saved'); beat(); }
       catch (error) { draw(error.message, true); }
     };
     box.addEventListener('click', async e => {
       if (e.target.closest('[data-save]')) save();
       if (e.target.closest('[data-unhook]')) save({ webhook: '' });
+      if (e.target.closest('[data-unbridge]')) save({ bridge: '' });
+      if (e.target.closest('[data-key]')) {
+        if (settings.bridgeKey && !confirm('Make a new bridge link? The old one stops working, so paste the new one on your PC.')) return;
+        try { bridgeLink = (await api('/api/discord/bridge-key', { method: 'POST' })).link; settings.bridgeKey = true; draw(); } catch (error) { draw(error.message, true); }
+      }
+      if (e.target.closest('[data-copy]')) { const i = box.querySelector('[data-link]'); i.select(); navigator.clipboard?.writeText(i.value).then(() => draw('Copied'), () => draw('Copy it from the box', true)); }
       if (e.target.closest('[data-test]')) { try { const r = await api('/api/discord/test', { method: 'POST' }); draw(r.ok ? 'Test sent. Check the channel.' : 'Discord didn\'t accept the test. Check the webhook.', !r.ok); } catch (error) { draw(error.message, true); } }
     });
   });

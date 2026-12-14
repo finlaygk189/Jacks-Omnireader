@@ -4,19 +4,21 @@
 //    Needs the Application ID of a free app you create at discord.com/developers.
 // 2. Alerts: new chapters and new episodes posted to a channel through a webhook.
 // Settings live in data/discord.json and can only be changed from the PC.
+// 3. Bridge: Sekai on a server has no Discord app beside it, so it hands its status to the Sekai on
+//    your PC (GET /api/discord/bridge with a private key), which shows it through Discord there.
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import net from 'node:net';
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { DB } from './db';
 
-type Settings = { appId?: string; presence?: boolean; showTitles?: boolean; webhook?: string; chapterAlerts?: boolean; episodeAlerts?: boolean };
+type Settings = { appId?: string; presence?: boolean; showTitles?: boolean; webhook?: string; chapterAlerts?: boolean; episodeAlerts?: boolean; bridgeUrl?: string; bridgeToken?: string };
 type Activity = { kind: 'reading' | 'watching'; title: string; detail?: string; titleId?: string; mediaId?: number; url?: string };
 const WEBHOOK = /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 
-export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) => boolean) {
+export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) => boolean, onServer = false) {
   const file = join(dataDir, 'discord.json');
   const read = (): Settings => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; } };
   const write = (v: Settings) => { writeFileSync(file + '.tmp', JSON.stringify(v), { mode: 0o600 }); renameSync(file + '.tmp', file); };
@@ -44,7 +46,7 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
   };
   function disconnect() { try { sock?.destroy(); } catch { /* */ } sock = null; ready = false; connecting = false; }
   async function connect(appId: string) {
-    if (ready || connecting) return;
+    if (ready || connecting || onServer) return;
     connecting = true;
     for (let n = 0; n < 10 && !sock; n++) {
       const s = await new Promise<net.Socket | null>(resolve => {
@@ -73,31 +75,67 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
   }
 
   let current: (Activity & { since: number; at: number }) | null = null;
-  async function push() {
+  // From the server, when this PC is bridging for it.
+  let remote: any = null, remoteKey = 'null', bridgeError = '', bridgeOkAt = 0;
+  async function build(): Promise<any> {
     const s = read();
-    if (!ready || !sock) return;
-    let activity: any = null;
-    if (current && s.presence) {
-      const show = s.showTitles !== false;
-      let image: string | null = null, link: string | null = null;
-      if (show) {
-        if (current.mediaId) ({ image, url: link } = await anilistInfo('ANIME', current.mediaId).then(i => ({ image: i.image, url: i.url })));
-        else if (current.titleId) {
-          const row: any = db.prepare('SELECT media_id FROM anilist_links WHERE title_id=? LIMIT 1').get(current.titleId);
-          if (row) ({ image, url: link } = await anilistInfo('MANGA', Number(row.media_id)).then(i => ({ image: i.image, url: i.url })));
-        }
+    if (!current || !s.presence) return null;
+    const show = s.showTitles !== false;
+    let image: string | null = null, link: string | null = null;
+    if (show) {
+      if (current.mediaId) ({ image, url: link } = await anilistInfo('ANIME', current.mediaId).then(i => ({ image: i.image, url: i.url })));
+      else if (current.titleId) {
+        const row: any = db.prepare('SELECT media_id FROM anilist_links WHERE title_id=? LIMIT 1').get(current.titleId);
+        if (row) ({ image, url: link } = await anilistInfo('MANGA', Number(row.media_id)).then(i => ({ image: i.image, url: i.url })));
       }
-      activity = {
-        type: current.kind === 'watching' ? 3 : 0,
-        details: show ? current.title.slice(0, 120) : current.kind === 'watching' ? 'Watching anime' : 'Reading manga',
-        ...(show && current.detail ? { state: current.detail.slice(0, 120) } : {}),
-        timestamps: { start: Math.floor(current.since / 1000) },
-        assets: { large_image: image || 'omnireader', large_text: show ? current.title.slice(0, 120) : 'Sekai' },
-        ...(show && link ? { buttons: [{ label: 'View on AniList', url: link }] } : {}),
-      };
     }
+    return {
+      type: current.kind === 'watching' ? 3 : 0,
+      details: show ? current.title.slice(0, 120) : current.kind === 'watching' ? 'Watching anime' : 'Reading manga',
+      ...(show && current.detail ? { state: current.detail.slice(0, 120) } : {}),
+      timestamps: { start: Math.floor(current.since / 1000) },
+      assets: { large_image: image || 'omnireader', large_text: show ? current.title.slice(0, 120) : 'Sekai' },
+      ...(show && link ? { buttons: [{ label: 'View on AniList', url: link }] } : {}),
+    };
+  }
+  async function push() {
+    if (!ready || !sock) return;
+    const activity = (await build()) || (read().presence ? remote : null);
     try { sock.write(frame(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: randomUUID() })); } catch { disconnect(); }
   }
+  // Activity is a plain object from the server: keep only what Discord takes, with sane lengths.
+  const clean = (a: any) => {
+    if (!a || typeof a !== 'object') return null;
+    const str = (v: any) => typeof v === 'string' ? v.slice(0, 128) : undefined;
+    const url = (v: any) => typeof v === 'string' && /^https:\/\//.test(v) ? v.slice(0, 512) : undefined;
+    const button = Array.isArray(a.buttons) && a.buttons[0] && url(a.buttons[0].url) ? [{ label: str(a.buttons[0].label) || 'View', url: url(a.buttons[0].url)! }] : undefined;
+    return { type: a.type === 3 ? 3 : 0, details: str(a.details) || 'Sekai', ...(str(a.state) ? { state: str(a.state) } : {}),
+      ...(Number.isFinite(a.timestamps?.start) ? { timestamps: { start: Math.floor(a.timestamps.start) } } : {}),
+      assets: { large_image: url(a.assets?.large_image) || 'omnireader', large_text: str(a.assets?.large_text) || 'Sekai' }, ...(button ? { buttons: button } : {}) };
+  };
+  async function pollBridge() {
+    const s = read();
+    if (onServer || !s.bridgeUrl || !s.bridgeToken) { if (remote) { remote = null; remoteKey = 'null'; void push(); } return; }
+    try {
+      const r = await fetch(`${s.bridgeUrl}/api/discord/bridge`, { headers: { Authorization: `Bearer ${s.bridgeToken}` }, signal: AbortSignal.timeout(10_000) });
+      if (r.status === 401) throw new Error('The server didn\'t accept the bridge link. Get a new one from the server.');
+      if (!r.ok) throw new Error(`The server answered ${r.status}.`);
+      const next = clean((await r.json()).activity);
+      bridgeError = ''; bridgeOkAt = Date.now();
+      const key = JSON.stringify(next);
+      if (key !== remoteKey) { remote = next; remoteKey = key; if (!current) void push(); }
+    } catch (error: any) {
+      bridgeError = error?.name === 'TimeoutError' || error?.cause ? 'Can\'t reach your server. Is Tailscale on?' : (error?.message || 'Bridge failed.');
+      if (remote) { remote = null; remoteKey = 'null'; if (!current) void push(); }
+    }
+  }
+  const bridgeTimer = setInterval(() => { void pollBridge(); }, 15_000);
+  bridgeTimer.unref();
+  // On the server: the key the PC uses, and when the PC last asked.
+  const keyFile = join(dataDir, 'discord-bridge.json');
+  const bridgeKey = (): string => { try { return JSON.parse(readFileSync(keyFile, 'utf8')).token || ''; } catch { return ''; } };
+  let bridgeSeenAt = 0;
+
   // Clear the status a few minutes after the last heartbeat (tab closed, stopped reading).
   const sweeper = setInterval(() => {
     const s = read();
@@ -150,20 +188,31 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
   // ---------- Routes ----------
   const router = Router();
   const view = () => { const s = read(); return { appId: s.appId || '', presence: !!s.presence, showTitles: s.showTitles !== false, webhook: !!s.webhook,
-    chapterAlerts: s.chapterAlerts !== false, episodeAlerts: s.episodeAlerts !== false, connected: ready, error: s.presence ? lastError || null : null }; };
+    chapterAlerts: s.chapterAlerts !== false, episodeAlerts: s.episodeAlerts !== false, connected: ready, error: s.presence ? lastError || null : null,
+    server: onServer, bridgeKey: onServer && !!bridgeKey(), bridgeSeen: bridgeSeenAt ? Date.now() - bridgeSeenAt : null,
+    bridge: !onServer && s.bridgeUrl ? { url: s.bridgeUrl, ok: !!bridgeOkAt && Date.now() - bridgeOkAt < 60_000, error: bridgeError || null } : null }; };
   router.get('/', (_req, res) => res.json(view()));
   router.put('/', async (req, res) => {
     if (!isLocal(req)) { res.status(403).json({ error: { message: 'Change Discord settings on the PC.' } }); return; }
     const input = z.object({ appId: z.string().trim().regex(/^(\d{15,22})?$/, 'The Application ID is a long number from the Discord developer portal.').optional(),
       presence: z.boolean().optional(), showTitles: z.boolean().optional(),
       webhook: z.string().trim().refine(v => !v || WEBHOOK.test(v), 'That isn\'t a Discord webhook link.').optional(),
-      chapterAlerts: z.boolean().optional(), episodeAlerts: z.boolean().optional() }).strict().parse(req.body);
-    const next = { ...read(), ...input };
+      chapterAlerts: z.boolean().optional(), episodeAlerts: z.boolean().optional(),
+      bridge: z.string().trim().max(300).optional() }).strict().parse(req.body);
+    const { bridge, ...rest } = input;
+    const next: Settings = { ...read(), ...rest };
+    if (bridge === '') { delete next.bridgeUrl; delete next.bridgeToken; bridgeError = ''; bridgeOkAt = 0; }
+    else if (bridge !== undefined) {
+      const m = bridge.match(/^(https:\/\/[a-z0-9.-]+(?::\d{2,5})?)\/?#sekai-bridge=([a-f0-9]{64})$/i);
+      if (!m) { res.status(400).json({ error: { message: 'That isn\'t a bridge link. Copy it from your server: Settings → Discord → Get bridge link.' } }); return; }
+      next.bridgeUrl = m[1].toLowerCase(); next.bridgeToken = m[2].toLowerCase(); bridgeError = ''; bridgeOkAt = 0;
+    }
     if (input.webhook === '') delete next.webhook;
     if (input.appId === '') delete next.appId;
     write(next);
     if (!next.presence || input.appId !== undefined) { current = null; if (ready) await push(); disconnect(); }
     if (next.presence && next.appId) { lastError = ''; await connect(next.appId); await new Promise(r => setTimeout(r, 1500)); }
+    if (bridge) await pollBridge();
     res.json(view());
   });
   router.post('/test', async (req, res) => {
@@ -182,11 +231,26 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
     if (!same) await push();
     res.json({ ok: true });
   });
+  // Server: make (or replace) the bridge key. Replacing it disconnects any PC using the old one.
+  router.post('/bridge-key', (req, res) => {
+    if (!onServer || !isLocal(req)) { res.status(404).json({ error: { message: 'Only on a Sekai server.' } }); return; }
+    const token = randomBytes(32).toString('hex');
+    writeFileSync(keyFile + '.tmp', JSON.stringify({ token }), { mode: 0o600 }); renameSync(keyFile + '.tmp', keyFile);
+    const origin = (process.env.APP_ORIGIN || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    res.json({ link: `${origin}/#sekai-bridge=${token}` });
+  });
+  // Server: the PC asks what to show. Open past the sign-in page; the key is the only way in, and it reveals only the status.
+  router.get('/bridge', async (req, res) => {
+    const key = bridgeKey(), given = String(req.get('authorization') || '').replace(/^Bearer /, '');
+    if (!onServer || !key || given.length !== key.length || !timingSafeEqual(Buffer.from(given), Buffer.from(key))) { res.status(401).json({ error: { message: 'Bad key.' } }); return; }
+    bridgeSeenAt = Date.now();
+    res.set('Cache-Control', 'no-store').json({ activity: await build() });
+  });
   router.use((error: any, _req: Request, res: any, _next: any) => {
     res.status(error instanceof z.ZodError ? 400 : 500).json({ error: { message: error instanceof z.ZodError ? (error.issues?.[0]?.message || 'Invalid settings.') : 'Discord request failed.' } });
   });
   // Connect at start if switched on.
-  const start = setTimeout(() => { const s = read(); if (s.presence && s.appId) void connect(s.appId); }, 5000);
+  const start = setTimeout(() => { const s = read(); if (s.presence && s.appId) void connect(s.appId); void pollBridge(); }, 5000);
   start.unref();
-  return { router, newChapters, close: () => { clearInterval(sweeper); clearInterval(episodes); clearTimeout(start); disconnect(); } };
+  return { router, newChapters, close: () => { clearInterval(sweeper); clearInterval(episodes); clearInterval(bridgeTimer); clearTimeout(start); disconnect(); } };
 }
