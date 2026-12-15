@@ -20,6 +20,7 @@ import { traktRoutes } from './trakt';
 import { serverMode, sekaiInstance, installServerGate, installImport, installUpdater, buildExport } from './server-mode';
 import { discordRoutes } from './discord';
 import { langRoutes } from './lang';
+import { langVersionRoutes } from './lang-versions';
 import { createRatingsService, preferLiveRating } from './ratings';
 import { groupTitles } from '../shared/title-groups';
 import { createCatalogueService, catalogueNames, shelfNames } from './catalogues';
@@ -395,6 +396,7 @@ export function createApp(options: AppOptions = {}) {
   const discord = discordRoutes(db, dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)), serverMode());
   app.use('/api/discord', discord.router);
   // Sekai: Japanese dictionary and Anki cards.
+  app.use('/api/lang/version', langVersionRoutes(db, { getProvider, readProviders }));
   const langApi = langRoutes(db, dataDir, serverMode());
   app.use("/api/lang", langApi.router);
   const chapterUpdates = updatesRoutes(db, {

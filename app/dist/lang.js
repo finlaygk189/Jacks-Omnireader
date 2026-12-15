@@ -30,6 +30,19 @@
     .om-ja-pop .add:disabled{opacity:.6;cursor:default}
     .om-ja-pop .none{color:var(--muted)}
     .om-ja-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:301;padding:9px 16px;border-radius:999px;background:var(--surface-raised);border:1px solid var(--border);font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+    .om-lv{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:999px;padding:3px;gap:2px;background:var(--surface);vertical-align:middle}
+    .om-lv button{border:0;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;cursor:pointer;min-height:0}
+    .om-lv button.on{background:var(--accent-soft);color:var(--accent)}
+    .om-lv button:disabled{opacity:.6}
+    body:not(:has(.reader-viewport)) .om-lv.reader{display:none}
+    .om-lv.reader{position:fixed;left:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:60;box-shadow:0 6px 20px rgba(0,0,0,.4);opacity:.85}
+    .om-lv-bg{position:fixed;inset:0;z-index:310;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
+    .om-lv-pick{width:min(520px,100%);max-height:80vh;overflow:auto;padding:18px;border:1px solid var(--border);border-radius:18px;background:var(--surface);color:var(--text)}
+    .om-lv-pick h2{margin:0 0 6px;font-size:18px}.om-lv-pick p{color:var(--muted);font-size:13px;margin:0 0 12px}
+    .om-lv-pick .c{display:flex;gap:12px;align-items:center;width:100%;padding:8px;border:1px solid var(--border);border-radius:12px;background:var(--surface-raised);color:var(--text);font:inherit;text-align:left;cursor:pointer;margin:6px 0}
+    .om-lv-pick .c img{width:44px;height:62px;object-fit:cover;border-radius:6px;background:var(--surface)}
+    .om-lv-pick .c small{display:block;color:var(--muted)}
+    .om-lv-pick .x{margin-top:10px}
     .om-ja .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
     .om-ja .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:10px 0}
     .om-ja .grid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
@@ -146,6 +159,105 @@
   addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   addEventListener('popstate', close); addEventListener('hashchange', close);
   addEventListener('scroll', () => { if (pop) close(); }, { capture: true, passive: true });
+
+
+  // ---- English ⇄ 日本語: the same series on a Japanese source ----
+  const local = id => /^(local|books):/.test(id);
+  const versionOf = id => V().api(`/api/lang/version?titleId=${encodeURIComponent(id)}`);
+  function pick(v, from) {
+    return new Promise(done => {
+      const bg = document.createElement('div'); bg.className = 'om-lv-bg';
+      const want = v.want === 'ja' ? 'Japanese' : 'English';
+      bg.innerHTML = `<div class="om-lv-pick" role="dialog"><h2>Pick the ${want} version</h2>
+        ${!v.providers ? `<p>${v.want === 'ja' ? 'You have no Japanese manga source yet. In Sources, set the extension language to Japanese (日本語), install one or two that have the series, then try again.' : 'You have no English sources turned on.'}</p>`
+          : v.candidates?.length ? `<p>Sekai wasn't sure which of these is <b>${esc(from)}</b>. Pick it and it'll remember.</p>${v.candidates.map((c, i) => `<button type="button" class="c" data-i="${i}">${c.coverUrl ? `<img src="${esc(c.coverUrl)}" alt="" loading="lazy">` : '<img alt="">'}<span>${esc(c.title)}<small>${esc(c.provider)}</small></span></button>`).join('')}`
+          : `<p>None of your ${want} sources have it. Try installing another ${want} source.</p>`}
+        <button type="button" class="button button-outline x" data-x>Cancel</button></div>`;
+      bg.addEventListener('click', async e => {
+        const c = e.target.closest('[data-i]');
+        if (c) { const other = v.candidates[Number(c.dataset.i)].id; bg.remove(); done(other); return; }
+        if (e.target === bg || e.target.closest('[data-x]')) { bg.remove(); done(null); }
+      });
+      document.body.append(bg);
+    });
+  }
+  async function partner(titleId, titleName) {
+    let v = await versionOf(titleId);
+    if (v.other) return { ...v };
+    toast(v.lang === 'ja' ? 'Looking for the English version…' : 'Looking for the Japanese version…');
+    v = await V().api(`/api/lang/version?titleId=${encodeURIComponent(titleId)}&find=1`);
+    if (v.other) return v;
+    const other = await pick(v, titleName);
+    if (!other) return null;
+    await V().api('/api/lang/version', { method: 'POST', body: { titleId, otherId: other } });
+    return { ...v, other };
+  }
+  const switcher = (lang, extra = '') => `<div class="om-lv ${extra}" role="group" aria-label="Language"><button type="button" data-l="en" class="${lang === 'en' ? 'on' : ''}">English</button><button type="button" data-l="ja" class="${lang === 'ja' ? 'on' : ''}" lang="ja">日本語</button></div>`;
+  const busy = (el, on) => el.querySelectorAll('button').forEach(b => { b.disabled = on; });
+
+  V()?.onPage(l => l.pathname.startsWith('/title/'), async main => {
+    const actions = main?.querySelector('.title-hero .title-actions');
+    if (!actions || actions.querySelector('.om-lv') || actions.dataset.omLv) return;
+    const titleId = decodeURIComponent(location.pathname.split('/')[2] || '');
+    if (!titleId || local(titleId)) return;
+    actions.dataset.omLv = '1';
+    const v = await versionOf(titleId).catch(() => null);
+    if (!v || !actions.isConnected || actions.querySelector('.om-lv')) return;
+    actions.insertAdjacentHTML('beforeend', switcher(v.lang));
+    const el = actions.querySelector('.om-lv');
+    el.addEventListener('click', async e => {
+      const b = e.target.closest('button[data-l]'); if (!b || b.classList.contains('on')) return;
+      busy(el, true);
+      try {
+        const p = await partner(titleId, main.querySelector('.title-hero h1')?.textContent || '');
+        if (p?.other) V().go(`/title/${encodeURIComponent(p.other)}`);
+      } catch (error) { toast(error.message); }
+      busy(el, false);
+    });
+  });
+
+  // In the reader: jump to the same chapter in the other language, at about the same place.
+  const JUMP = 'omnireader:lang-jump';
+  const scroller = () => { const v = document.querySelector('.reader-viewport'); return v && v.scrollHeight > v.clientHeight + 20 ? v : document.scrollingElement; };
+  V()?.onPage(l => l.pathname.startsWith('/read/'), async main => {
+    const [, , rawTitle, rawChapter] = location.pathname.split('/');
+    const titleId = decodeURIComponent(rawTitle || ''), chapterId = decodeURIComponent(rawChapter || '');
+    // Arriving from the other language: go to the same point.
+    let jump = null; try { jump = JSON.parse(sessionStorage.getItem(JUMP) || 'null'); } catch { /* */ }
+    if (jump?.to === chapterId) {
+      sessionStorage.removeItem(JUMP);
+      let tries = 0; const t = setInterval(() => { const sc = scroller(); if (sc) sc.scrollTop = jump.fraction * (sc.scrollHeight - sc.clientHeight); if (++tries > 8) clearInterval(t); }, 600);
+    }
+    const old = document.querySelector('.om-lv.reader');
+    if (!titleId || local(titleId) || old?.dataset.ch === chapterId || document.body.dataset.omLvr === chapterId) return;
+    old?.remove();
+    document.body.dataset.omLvr = chapterId;
+    const v = await versionOf(titleId).catch(() => null);
+    delete document.body.dataset.omLvr;
+    if (!v || !location.pathname.includes(encodeURIComponent(chapterId)) || document.querySelector('.om-lv.reader')) return;
+    document.body.insertAdjacentHTML('beforeend', switcher(v.lang, 'reader'));
+    const el = document.querySelector('.om-lv.reader');
+    el.dataset.ch = chapterId;
+    el.addEventListener('click', async e => {
+      const b = e.target.closest('button[data-l]'); if (!b || b.classList.contains('on')) return;
+      busy(el, true);
+      try {
+        const here = await V().api(`/api/titles/${encodeURIComponent(titleId)}?background=1`);
+        const chapter = (here.chapters || []).find(c => c.id === chapterId);
+        const p = await partner(titleId, here.title?.title || '');
+        if (!p?.other) { busy(el, false); return; }
+        const want = v.lang === 'ja' ? 'en' : 'ja';
+        const there = await V().api(`/api/titles/${encodeURIComponent(p.other)}?language=${want}`);
+        const same = (there.chapters || []).filter(c => chapter && Number(c.number) === Number(chapter.number) && c.readable !== false)
+          .sort((a, c) => (c.language === want) - (a.language === want))[0];
+        if (!same) { toast(`Chapter ${chapter?.number ?? ''} isn't on the ${want === 'ja' ? 'Japanese' : 'English'} source yet.`); V().go(`/title/${encodeURIComponent(p.other)}`); return; }
+        const sc = scroller();
+        sessionStorage.setItem(JUMP, JSON.stringify({ to: same.id, fraction: sc ? sc.scrollTop / Math.max(1, sc.scrollHeight - sc.clientHeight) : 0 }));
+        el.remove();
+        V().go(`/read/${encodeURIComponent(p.other)}/${encodeURIComponent(same.id)}`);
+      } catch (error) { toast(error.message); busy(el, false); }
+    });
+  });
 
   // ---- Settings → Japanese & Anki ----
   V()?.onPage(l => l.pathname === '/settings', async main => {
