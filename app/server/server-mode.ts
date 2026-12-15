@@ -61,7 +61,7 @@ export function installServerGate(app: Express, dataDir: string) {
   app.use(cookieParser());
   const attempts = new Map<string, { n: number; at: number }>();
   const open = (req: Request) =>
-    req.path === '/sekai-login' || req.path === '/api/health' || req.path === '/api/discord/bridge' || req.path === '/manifest.webmanifest' ||
+    req.path === '/sekai-login' || req.path === '/api/health' || req.path === '/api/discord/bridge' || req.path === '/api/lang/anki/pending' || req.path === '/api/lang/anki/delivered' || req.path === '/manifest.webmanifest' ||
     req.path === '/icon.svg' || req.path.startsWith('/icons/');
   app.post('/sekai-login', express.urlencoded({ extended: false, limit: '4kb' }), (req, res) => {
     const s = readSecrets(dataDir);
@@ -95,7 +95,7 @@ export function installServerGate(app: Express, dataDir: string) {
 }
 
 // Files and folders that make up "your Sekai" (no Windows runtimes, caches, logs or PC-only settings).
-const ROOT_SKIP = /^(launcher-state\.json|launcher\.log|tray.*|phone-access\.json|setup\.lock|sekai-server\.json|import-pending\.zip|omnireader\.sqlite.*|backup-settings\.json)$/;
+const ROOT_SKIP = /^(launcher-state\.json|launcher\.log|tray.*|phone-access\.json|setup\.lock|sekai-server\.json|import-pending\.zip|omnireader\.sqlite.*|backup-settings\.json|dictionary\.sqlite.*)$/;
 const DIRS = ['uploads', 'comic-sources/state/extensions', 'comic-sources/state/settings', 'comic-sources/state/android-compat'];
 const FILES = ['comic-sources/state/database.mv.db', 'comic-sources/connection.json'];
 

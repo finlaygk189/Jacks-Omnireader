@@ -19,6 +19,7 @@ import { steamRoutes } from './steam';
 import { traktRoutes } from './trakt';
 import { serverMode, sekaiInstance, installServerGate, installImport, installUpdater, buildExport } from './server-mode';
 import { discordRoutes } from './discord';
+import { langRoutes } from './lang';
 import { createRatingsService, preferLiveRating } from './ratings';
 import { groupTitles } from '../shared/title-groups';
 import { createCatalogueService, catalogueNames, shelfNames } from './catalogues';
@@ -393,6 +394,9 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api/stats', statsRoutes(db));
   const discord = discordRoutes(db, dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)), serverMode());
   app.use('/api/discord', discord.router);
+  // Sekai: Japanese dictionary and Anki cards.
+  const langApi = langRoutes(db, dataDir, serverMode());
+  app.use("/api/lang", langApi.router);
   const chapterUpdates = updatesRoutes(db, {
     getProvider, remember: rememberChapter, onNew: (uid, titleId, chapters) => { void discord.newChapters(uid, titleId, chapters).catch(() => {}); },
     language: (uid, providerId) => readProviders(uid).find((p: any) => p.id === providerId)?.language,
@@ -426,7 +430,7 @@ export function createApp(options: AppOptions = {}) {
   });
   app.use('/api/games', steamRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req))));
   app.use('/api/trakt', traktRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req))));
-  app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); alLibrary.close(); discord.close(); };
+  app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); alLibrary.close(); discord.close(); langApi.close(); };
   app.get('/api/app-update', async (req, res) => {
     res.json({ ...await appUpdater.status(queryString(req, 'refresh') === '1'), canInstall: canManageSources(req.user!.id, req) && !!process.env.OMNIREADER_LAUNCH_TOKEN });
   });

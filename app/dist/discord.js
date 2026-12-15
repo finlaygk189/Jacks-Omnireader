@@ -57,7 +57,7 @@
     .om-dc{margin-top:22px}
     .om-dc .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
     .om-dc .row input[type=text]{flex:1;min-width:240px}
-    .om-dc label.ck{display:flex;gap:8px;align-items:center;font-size:13px}
+    .om-dc label.ck{display:flex;flex-direction:row!important;gap:8px;align-items:center;font-size:13px}
     .om-dc label.ck input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent)}
     .om-dc ol{color:var(--muted);font-size:12px;line-height:1.8;padding-left:18px;margin:6px 0}
     .om-dc .st{font-size:12px;color:var(--muted)}

@@ -2,6 +2,9 @@
 
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
+## 2026-12-15
+- **Japanese & Anki:** Settings → Japanese & Anki downloads the JMdict dictionary (EDRDG, CC BY-SA 4.0, via jmdict-simplified). Tap a Japanese word in a novel or book to see its reading, meanings and how it was conjugated (食べなかった ← negative + past). **+ Anki** makes a card with the word, its sentence, reading, meanings and the book: on iPhone it opens in AnkiMobile; elsewhere it's added to Anki desktop on your PC through AnkiConnect, straight away on the PC or collected from your server through the bridge link. Deck, note type, fields and tags are settings.
+
 ## 2026-12-14
 - **Phone bottom bar:** Home, Discover, Anime, Library and **More**. More opens a sheet with Updates, Stats, Games, YouTube, Friends, My library, This week, Offline, Sources and Settings (with the Updates count on the More button). Stats and Games weren't reachable on a phone before.
 - **Calendar suggestions:** Updates → This week also shows up to 10 airing shows that aren't on your list (purple "For you" cards), picked from the genres you watch and rate highly, weighted by popularity. Untick "Suggestions for you" to hide them.
