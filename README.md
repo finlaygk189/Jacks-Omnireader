@@ -53,6 +53,14 @@ Sekai can run on a small server instead of your PC, for example Oracle Cloud's f
 
 The server updates itself from GitHub every night. Change the password with `cd /opt/sekai/app && DATA_DIR=/opt/sekai/data npm run password`. Discord status needs Sekai on your PC; everything else works on the server.
 
+### Japanese text in manga (optional)
+
+To look up words in manga pages, install text reading on the server once (about 10 minutes and 3 GB; friends' copies use it too):
+
+```
+sudo bash /opt/sekai/deploy/ocr.sh
+```
+
 ### Friends on your server
 
 Each friend gets their own Sekai on your server, with a separate library, password and connections. On the server:

@@ -4,7 +4,7 @@
 //   Elsewhere it waits in a queue, and the Sekai on your PC adds it to Anki desktop through the AnkiConnect
 //   add-on (http://127.0.0.1:8765), straight from its own queue, or from your server's through the bridge link
 //   (Settings → Discord). AnkiWeb sync then puts it on every device.
-import { Router, type Request } from 'express';
+import express, { Router, type Request } from 'express';
 import { z } from 'zod';
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs';
@@ -16,6 +16,9 @@ import { deinflect, fits, toHiragana, isJapanese, type Candidate } from './lang-
 
 const RELEASES = 'https://api.github.com/repos/scriptin/jmdict-simplified/releases/latest';
 const ANKI = 'http://127.0.0.1:8765';
+// Text in manga pages: the sekai-ocr service (deploy/ocr.sh, manga-ocr) on the same machine.
+const OCR = (process.env.SEKAI_OCR_URL || 'http://127.0.0.1:7331').replace(/\/$/, '');
+const day = (t = Date.now()) => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 type AnkiSettings = { deck: string; model: string; front: string; back: string; tags: string; profile: string };
 const DEFAULTS: AnkiSettings = { deck: 'Sekai', model: 'Basic', front: 'Front', back: 'Back', tags: 'sekai', profile: '' };
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
@@ -59,6 +62,9 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
   const router = Router();
   db.exec(`CREATE TABLE IF NOT EXISTS jacks_anki_cards(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, created_at INTEGER NOT NULL,
     word TEXT NOT NULL, fields TEXT NOT NULL, status TEXT NOT NULL, error TEXT, done_at INTEGER)`);
+  db.exec('CREATE TABLE IF NOT EXISTS jacks_lang_days(user_id TEXT NOT NULL, day TEXT NOT NULL, lookups INTEGER NOT NULL DEFAULT 0, scans INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, day))');
+  const count = (user: string, what: 'lookups' | 'scans') => db.prepare(`INSERT INTO jacks_lang_days(user_id,day,${what}) VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE SET ${what}=${what}+1`).run(user, day());
+  const statsFile = join(dataDir, 'anki-stats.json');
   const uid = (req: Request) => req.user!.id;
   const dictFile = join(dataDir, 'dictionary.sqlite');
   const settingsFile = join(dataDir, 'anki.json');
@@ -156,6 +162,16 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
     return { matched, results };
   }
 
+  // ---- Text in manga pages ----
+  let ocrState = { at: 0, ready: false, loading: false, error: null as string | null, installed: false };
+  async function ocrStatus() {
+    if (Date.now() - ocrState.at < (ocrState.ready ? 60_000 : 8_000)) return ocrState;
+    const r = await fetch(`${OCR}/health`, { signal: AbortSignal.timeout(1500) }).catch(() => null);
+    const j: any = r?.ok ? await r.json().catch(() => null) : null;
+    ocrState = { at: Date.now(), installed: !!j, ready: !!j?.ready, loading: !!j && !j.ready && !j.error, error: j?.error || null };
+    return ocrState;
+  }
+
   // ---- Anki cards ----
   const fieldsFor = (s: AnkiSettings, c: { word: string; surface?: string; reading?: string | null; meanings: string[]; sentence?: string; source?: string }) => {
     const bold = esc(c.surface || c.word);
@@ -235,16 +251,35 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
       ankiState = { ok: false, error: error?.message || 'Couldn\'t reach Anki.', at: Date.now() };
     }
   }
-  const timer = setInterval(() => { void deliver(); }, 20_000); timer.unref();
+  // Review numbers from Anki desktop for Stats, every half hour while Anki is open; sent on to the server too.
+  let statsAt = 0;
+  async function collectStats() {
+    if (onServer || Date.now() - statsAt < 30 * 60_000) return;
+    statsAt = Date.now();
+    try {
+      const s = readSettings();
+      const byDay = (await anki('getNumCardsReviewedByDay', {}) as [string, number][]).sort((a, b) => a[0] < b[0] ? 1 : -1);
+      const decks = await anki('getDeckStats', { decks: [s.deck] }).catch(() => ({})) as Record<string, any>;
+      const deck: any = Object.values(decks || {})[0] || null;
+      const mature = await anki('findCards', { query: `deck:"${s.deck}" prop:ivl>=21` }).catch(() => []) as number[];
+      const stats = { at: Date.now(), deck: s.deck, days: byDay.slice(0, 120), deckCards: deck?.total_in_deck ?? null, newCards: deck?.new_count ?? null, due: (deck?.review_count ?? 0) + (deck?.learn_count ?? 0), mature: mature.length };
+      writeFileSync(statsFile, JSON.stringify(stats));
+      let bridge: { bridgeUrl?: string; bridgeToken?: string } = {};
+      try { bridge = JSON.parse(readFileSync(join(dataDir, 'discord.json'), 'utf8')); } catch { /* none */ }
+      if (bridge.bridgeUrl && bridge.bridgeToken) await fetch(`${bridge.bridgeUrl}/api/lang/anki/stats`, { method: 'POST', headers: { Authorization: `Bearer ${bridge.bridgeToken}`, 'Content-Type': 'application/json', 'X-OmniReader': '1' }, body: JSON.stringify(stats), signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    } catch { statsAt = Date.now() - 25 * 60_000; /* Anki closed: try again in 5 minutes */ }
+  }
+  const timer = setInterval(() => { void deliver(); void collectStats(); }, 20_000); timer.unref();
   // Only try Anki when there's something to add, or when asked (Check Anki).
   const hasWork = () => !!db.prepare("SELECT 1 FROM jacks_anki_cards WHERE status='pending' LIMIT 1").get();
 
   // ---- Routes ----
-  router.get('/status', (req, res) => {
+  router.get('/status', async (req, res) => {
     const s = readSettings();
     const recent = (db.prepare('SELECT id, word, status, error, created_at, done_at FROM jacks_anki_cards WHERE user_id=? ORDER BY id DESC LIMIT 20').all(uid(req)) as any[]);
     const pending = Number((db.prepare("SELECT COUNT(*) n FROM jacks_anki_cards WHERE user_id=? AND status='pending'").get(uid(req)) as any).n);
-    res.json({ dictionary: dictInfo(), anki: { settings: s, pending, recent, server: onServer, pc: onServer ? { seen: pcSeen ? Date.now() - pcSeen : null } : null, desktop: onServer ? null : ankiState } });
+    const o = await ocrStatus();
+    res.json({ dictionary: dictInfo(), ocr: { installed: o.installed, ready: o.ready, loading: o.loading, error: o.error }, anki: { settings: s, pending, recent, server: onServer, pc: onServer ? { seen: pcSeen ? Date.now() - pcSeen : null } : null, desktop: onServer ? null : ankiState } });
   });
   router.post('/dictionary/install', (_req, res) => {
     if (install.state === 'downloading' || install.state === 'building') { res.json({ dictionary: dictInfo() }); return; }
@@ -255,6 +290,7 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
     const text = String(req.query.text || '').slice(0, 40);
     const result = lookup(text);
     if (!result) { res.status(409).json({ error: { message: 'Download the Japanese dictionary first (Settings → Japanese & Anki).' } }); return; }
+    if (req.query.count !== '0' && result.matched) count(uid(req), 'lookups');
     res.set('Cache-Control', 'private, max-age=3600').json(result);
   });
   router.put('/anki/settings', (req, res) => {
@@ -285,7 +321,31 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
     if (!onServer) void deliver();
     res.json({ ok: true });
   });
+  router.post('/ocr', express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '6mb' }), async (req, res) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) { res.status(400).json({ error: { message: 'Send an image.' } }); return; }
+    const r = await fetch(`${OCR}/ocr`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: req.body, signal: AbortSignal.timeout(60_000) }).catch(() => null);
+    if (!r) { ocrState.at = 0; res.status(503).json({ error: { message: onServer ? 'Text reading isn\'t installed on the server yet (see Settings → Japanese & Anki).' : 'Text reading runs on your Sekai server, not on this PC.' } }); return; }
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) { res.status(r.status === 503 ? 503 : 502).json({ error: { message: j.error || 'Couldn\'t read that.' } }); return; }
+    count(uid(req), 'scans');
+    res.json({ text: String(j.text || '').trim() });
+  });
+  router.get('/stats', (req, res) => {
+    const user = uid(req);
+    let anki: any = null; try { anki = JSON.parse(readFileSync(statsFile, 'utf8')); } catch { /* none yet */ }
+    const days = db.prepare('SELECT day, lookups, scans FROM jacks_lang_days WHERE user_id=? ORDER BY day DESC LIMIT 120').all(user);
+    const added = db.prepare("SELECT strftime('%Y-%m-%d', created_at/1000, 'unixepoch', 'localtime') day, COUNT(*) n FROM jacks_anki_cards WHERE user_id=? AND status IN ('added','mobile','pending') GROUP BY day ORDER BY day DESC LIMIT 120").all(user);
+    const totals: any = db.prepare("SELECT COUNT(*) cards FROM jacks_anki_cards WHERE user_id=? AND status IN ('added','mobile','pending')").get(user);
+    const sums: any = db.prepare('SELECT COALESCE(SUM(lookups),0) lookups, COALESCE(SUM(scans),0) scans FROM jacks_lang_days WHERE user_id=?').get(user);
+    res.json({ today: day(), anki, days, added, totals: { cards: Number(totals.cards), lookups: Number(sums.lookups), scans: Number(sums.scans) } });
+  });
   // Server ⇄ PC (bridge key, open past the sign-in page).
+  router.post('/anki/stats', (req, res) => {
+    if (!bridgeOk(req)) { res.status(401).json({ error: { message: 'Bad key.' } }); return; }
+    const body = z.object({ at: z.number(), deck: z.string().max(100), days: z.array(z.tuple([z.string().max(10), z.number()])).max(400), deckCards: z.number().nullable(), newCards: z.number().nullable(), due: z.number(), mature: z.number() }).parse(req.body);
+    writeFileSync(statsFile, JSON.stringify(body));
+    res.json({ ok: true });
+  });
   router.get('/anki/pending', (req, res) => {
     if (!bridgeOk(req)) { res.status(401).json({ error: { message: 'Bad key.' } }); return; }
     pcSeen = Date.now();

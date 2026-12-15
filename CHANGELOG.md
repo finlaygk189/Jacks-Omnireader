@@ -3,6 +3,9 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-15
+- **English ⇄ 日本語:** a language switch on each series page and in the reader. Sekai finds the same series on a Japanese source (searching by its Japanese title from AniList), asks you to pick if it isn't sure, and remembers the pair. In the reader it opens the same chapter in the other language at about the same point, so you can peek at the English and flip back. Both versions share the AniList link.
+- **Text in manga:** in a chapter, tap 文 and draw a box round a speech bubble. The server reads the Japanese (manga-ocr, installed once with `sudo bash /opt/sekai/deploy/ocr.sh`) and you tap where a word starts to look it up and add it to Anki.
+- **Stats → Japanese:** Anki reviews per day, streak, deck size, mature and due cards (read from Anki desktop by the PC's Sekai and passed to the server through the bridge), plus words looked up, manga scans and cards made in Sekai.
 - **Japanese & Anki:** Settings → Japanese & Anki downloads the JMdict dictionary (EDRDG, CC BY-SA 4.0, via jmdict-simplified). Tap a Japanese word in a novel or book to see its reading, meanings and how it was conjugated (食べなかった ← negative + past). **+ Anki** makes a card with the word, its sentence, reading, meanings and the book: on iPhone it opens in AnkiMobile; elsewhere it's added to Anki desktop on your PC through AnkiConnect, straight away on the PC or collected from your server through the bridge link. Deck, note type, fields and tags are settings.
 
 ## 2026-12-14

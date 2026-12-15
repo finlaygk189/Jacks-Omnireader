@@ -160,7 +160,7 @@
       <span class="eyebrow">YOUR PROFILE</span>
       <div class="who" data-who><h1>Stats</h1></div>
       <p class="sub">Reading, watching, gaming and music in one place. ${since}</p>
-      <div class="pill-tabs library-tabs om-st-tabs" data-tabs>${[['overview', 'Overview'], ['reading', 'Reading'], ['anime', 'Anime'], ['films', 'Films & TV'], ['gaming', 'Gaming'], ['music', 'Music']]
+      <div class="pill-tabs library-tabs om-st-tabs" data-tabs>${[['overview', 'Overview'], ['reading', 'Reading'], ['anime', 'Anime'], ['films', 'Films & TV'], ['gaming', 'Gaming'], ['music', 'Music'], ['japanese', 'Japanese']]
         .map(([k, n]) => `<button type="button" data-t="${k}">${n}</button>`).join('')}</div>
 
       <div data-panel="overview">
@@ -205,7 +205,8 @@
 
       <div data-panel="films" hidden><div data-films><p class="note">Loading…</p></div></div>
       <div data-panel="gaming" hidden><div data-games><p class="note">Loading…</p></div></div>
-      <div data-panel="music" hidden><div data-spotify><p class="note">Loading…</p></div></div>`;
+      <div data-panel="music" hidden><div data-spotify><p class="note">Loading…</p></div></div>
+      <div data-panel="japanese" hidden><div data-ja><p class="note">Loading…</p></div></div>`;
 
     // Tabs (remembered on this device).
     const TAB = 'omnireader:stats-tab', loaded = new Set();
@@ -312,6 +313,44 @@
           <div class="top games">${top.map((g, i) => `<a href="/#/games" data-link><span class="rank">${i + 1}</span>${steamImg(g)}
             <span><b>${esc(g.name)}</b><small>${num(Math.round(g.minutes / 60))} h${total ? ` · ${Math.round(g.minutes / total * 100)}%` : ''}</small></span></a>`).join('')}</div></div>`;
       } catch (error) { box.innerHTML = `<div class="card empty"><p>Couldn't load Steam: ${esc(error.message)}</p></div>`; }
+    };
+    // Japanese: Anki reviews (from Anki desktop through the PC's Sekai), words looked up and cards made in Sekai.
+    loaders.japanese = async () => {
+      const box = root.querySelector('[data-ja]');
+      try {
+        const j = await window.omViews.api('/api/lang/stats');
+        const anki = j.anki, reviews = new Map((anki?.days || []).map(([d, n]) => [d, n]));
+        const look = new Map(j.days.map(d => [d.day, d.lookups + d.scans])), made = new Map(j.added.map(d => [d.day, d.n]));
+        const last = (m, n) => Array.from({ length: n }, (_, i) => m.get(step(j.today, -i)) || 0).reduce((a, b) => a + b, 0);
+        let streak = 0; for (let i = reviews.get(j.today) ? 0 : 1; reviews.get(step(j.today, -i)); i++) streak++;
+        if (!anki && !j.totals.cards && !j.totals.lookups) {
+          box.innerHTML = '<div class="card empty"><p>Look up words while you read (Settings → Japanese &amp; Anki) and your Japanese numbers show up here.</p><a class="btn" href="/settings">Set it up</a></div>';
+          return;
+        }
+        box.innerHTML = `<div style="display:flex;flex-direction:column;gap:18px">
+          <div class="tiles">
+            ${anki ? `<div class="tile"><span>Anki reviews today</span><b>${num(reviews.get(j.today) || 0)}</b><small>${num(last(reviews, 7))} in the last 7 days</small></div>
+            <div class="tile"><span>Review streak</span><b>${num(streak)} day${streak === 1 ? '' : 's'}</b><small>${anki.due ? `${num(anki.due)} due in ${esc(anki.deck)}` : 'nothing due'}</small></div>
+            <div class="tile"><span>${esc(anki.deck)} deck</span><b>${num(anki.deckCards ?? 0)}</b><small>${num(anki.mature)} mature · ${num(anki.newCards ?? 0)} new</small></div>` : ''}
+            <div class="tile"><span>Words looked up</span><b>${num(j.totals.lookups)}</b><small>${num(last(look, 7))} in the last 7 days${j.totals.scans ? ` · ${num(j.totals.scans)} manga scans` : ''}</small></div>
+            <div class="tile"><span>Cards made in Sekai</span><b>${num(j.totals.cards)}</b><small>${num(last(made, 7))} in the last 7 days</small></div>
+          </div>
+          <div class="card"><div class="ch"><h2>Last 30 days</h2><div class="seg" data-jam>${anki ? '<button data-m="reviews" class="on">Reviews</button>' : ''}<button data-m="lookups"${anki ? '' : ' class="on"'}>Look-ups</button><button data-m="cards">Cards made</button></div></div>
+            <div class="bars" data-jbars></div><div class="axis"><span>${short(step(j.today, -29))}</span><span>${short(step(j.today, -15))}</span><span>Today</span></div></div>
+          ${anki ? `<p class="note">Anki numbers updated ${short(new Date(anki.at).toISOString().slice(0, 10))}, from Anki on your PC.</p>` : '<p class="note">Anki review numbers show up here once your PC\'s Sekai sees Anki open with the AnkiConnect add-on.</p>'}</div>`;
+        const maps = { reviews, lookups: look, cards: made }, label = { reviews: 'reviews', lookups: 'look-ups', cards: 'cards' };
+        const draw = m => {
+          const values = Array.from({ length: 30 }, (_, i) => { const d = step(j.today, i - 29); return { d, v: maps[m].get(d) || 0 }; });
+          const max = Math.max(1, ...values.map(x => x.v));
+          box.querySelector('[data-jbars]').innerHTML = values.map(({ d, v }) => `<div class="${v ? '' : 'zero'}" style="height:${Math.max(3, (v / max) * 100)}%" title="${short(d)}: ${v} ${label[m]}"></div>`).join('');
+        };
+        draw(anki ? 'reviews' : 'lookups');
+        box.querySelector('[data-jam]').addEventListener('click', e => {
+          const b = e.target.closest('button'); if (!b) return;
+          for (const x of box.querySelectorAll('[data-jam] button')) x.classList.toggle('on', x === b);
+          draw(b.dataset.m);
+        });
+      } catch (error) { box.innerHTML = `<div class="card empty"><p>Couldn't load your Japanese numbers: ${esc(error.message)}</p></div>`; }
     };
     // Music: Spotify top artists, tracks and genres for a chosen period, and what you played lately.
     loaders.music = async () => {

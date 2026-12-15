@@ -30,12 +30,23 @@
     .om-ja-pop .add:disabled{opacity:.6;cursor:default}
     .om-ja-pop .none{color:var(--muted)}
     .om-ja-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:301;padding:9px 16px;border-radius:999px;background:var(--surface-raised);border:1px solid var(--border);font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+    body:not(:has(.reader-viewport)) .om-scan{display:none}
+    .om-scan{position:fixed;left:12px;bottom:calc(132px + env(safe-area-inset-bottom));z-index:60;width:46px;height:46px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--accent);font-size:20px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.4);cursor:pointer;opacity:.9;padding:0;min-height:0}
+    .om-scan-layer{position:fixed;inset:0;z-index:250;cursor:crosshair;touch-action:none;background:rgba(0,0,0,.15)}
+    .om-scan-layer .tip{position:absolute;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:8px 10px 8px 16px;border-radius:999px;background:var(--surface);border:1px solid var(--border);font-size:13px;white-space:nowrap}
+    .om-scan-layer .tip button{border:0;border-radius:999px;padding:5px 12px;background:var(--surface-raised);color:var(--text);font:inherit;cursor:pointer;min-height:0}
+    .om-scan-layer .box{position:absolute;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:6px}
+    .om-scan-layer.busy{cursor:progress}
+    .om-ja-pop .ocr{font-size:22px;line-height:1.6;letter-spacing:.02em;word-break:break-all}
+    .om-ja-pop .ocr span{cursor:pointer;border-radius:3px}.om-ja-pop .ocr span.on{background:color-mix(in srgb,var(--accent) 35%,transparent)}
+    .om-ja-pop .hint{font-size:12px;color:var(--muted);margin:2px 0 8px}
+    .om-ja-pop .res:not(:empty){border-top:1px solid var(--border);padding-top:10px}
     .om-lv{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:999px;padding:3px;gap:2px;background:var(--surface);vertical-align:middle}
     .om-lv button{border:0;background:none;color:var(--muted);font:inherit;font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;cursor:pointer;min-height:0}
     .om-lv button.on{background:var(--accent-soft);color:var(--accent)}
     .om-lv button:disabled{opacity:.6}
-    body:not(:has(.reader-viewport)) .om-lv.reader{display:none}
-    .om-lv.reader{position:fixed;left:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:60;box-shadow:0 6px 20px rgba(0,0,0,.4);opacity:.85}
+    body:not(:has(.reader-viewport)) .om-lv.om-lv-reader{display:none}
+    .om-lv.om-lv-reader{position:fixed;left:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:60;box-shadow:0 6px 20px rgba(0,0,0,.4);opacity:.85}
     .om-lv-bg{position:fixed;inset:0;z-index:310;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
     .om-lv-pick{width:min(520px,100%);max-height:80vh;overflow:auto;padding:18px;border:1px solid var(--border);border-radius:18px;background:var(--surface);color:var(--text)}
     .om-lv-pick h2{margin:0 0 6px;font-size:18px}.om-lv-pick p{color:var(--muted);font-size:13px;margin:0 0 12px}
@@ -111,26 +122,19 @@
     return true;
   }
 
-  function show(result, rect, ctx) {
-    close();
-    pop = document.createElement('div');
-    pop.className = 'om-ja-pop'; pop.setAttribute('role', 'dialog');
-    pop.innerHTML = result.results.length ? result.results.map((r, i) => `<div class="e">
+  const entriesHtml = (result, surface) => result.results.length ? result.results.map((r, i) => `<div class="e">
       <div class="w">${r.reading ? `<ruby>${esc(r.word)}<rt>${esc(r.reading)}</rt></ruby>` : `<span class="kana">${esc(r.word)}</span>`}
         ${r.common ? '<span class="tag c">common</span>' : ''}
         <button type="button" class="add" data-i="${i}">${ios ? '+ AnkiMobile' : '+ Anki'}</button></div>
-      ${r.reasons.length ? `<div class="why">${esc(ctx.surface.slice(0, r.len))} ← ${esc(r.reasons.join(' + '))}</div>` : ''}
+      ${r.reasons.length ? `<div class="why">${esc(surface.slice(0, r.len))} ← ${esc(r.reasons.join(' + '))}</div>` : ''}
       <ol>${r.senses.map(s => `<li>${s.pos.length ? `<i>${esc(s.pos.join(', '))}</i>` : ''}${esc(s.gloss.join('; '))}${s.info ? ` <span class="why">(${esc(s.info)})</span>` : ''}</li>`).join('')}</ol>
       ${r.other.length ? `<div class="other">Also written ${r.other.map(esc).join('、')}</div>` : ''}</div>`).join('')
-      : '<div class="none">No dictionary entry for this.</div>';
-    document.body.append(pop);
-    const w = pop.offsetWidth, h = pop.offsetHeight, vw = innerWidth, vh = innerHeight;
-    const left = Math.max(10, Math.min(vw - w - 10, rect.left + rect.width / 2 - w / 2));
-    const below = rect.bottom + 10 + h < vh - 80;
-    pop.style.left = `${left}px`;
-    pop.style.top = `${below ? rect.bottom + 10 : Math.max(10, rect.top - h - 10)}px`;
-    pop.addEventListener('click', async e => {
+    : '<div class="none">No dictionary entry for this.</div>';
+  // + Anki buttons: `current()` gives the result and context they belong to.
+  function bindAdd(box, current) {
+    box.addEventListener('click', async e => {
       const b = e.target.closest('button.add'); if (!b) return;
+      const { result, ctx } = current();
       const r = result.results[Number(b.dataset.i)];
       b.disabled = true;
       try {
@@ -141,6 +145,20 @@
         else { b.textContent = 'Queued for Anki'; toast((await getStatus(true))?.anki.server ? 'Queued: your PC adds it to Anki when it\'s on.' : 'Adding to Anki…'); }
       } catch (error) { b.disabled = false; toast(error.message); }
     });
+  }
+  function place(rect) {
+    const w = pop.offsetWidth, h = pop.offsetHeight, vw = innerWidth, vh = innerHeight;
+    pop.style.left = `${Math.max(10, Math.min(vw - w - 10, rect.left + rect.width / 2 - w / 2))}px`;
+    pop.style.top = `${rect.bottom + 10 + h < vh - 80 ? rect.bottom + 10 : Math.max(10, rect.top - h - 10)}px`;
+  }
+  function show(result, rect, ctx) {
+    close();
+    pop = document.createElement('div');
+    pop.className = 'om-ja-pop'; pop.setAttribute('role', 'dialog');
+    pop.innerHTML = entriesHtml(result, ctx.surface);
+    document.body.append(pop);
+    place(rect);
+    bindAdd(pop, () => ({ result, ctx }));
   }
 
   document.addEventListener('click', e => {
@@ -160,6 +178,107 @@
   addEventListener('popstate', close); addEventListener('hashchange', close);
   addEventListener('scroll', () => { if (pop) close(); }, { capture: true, passive: true });
 
+
+
+  // ---- Text in manga pages: draw a box round a speech bubble, then tap its words ----
+  const pageImages = () => [...document.querySelectorAll('.reader-viewport img')].filter(i => i.naturalWidth && i.getBoundingClientRect().height > 40);
+  async function crop(rect) {
+    let best = null, area = 0;
+    for (const img of pageImages()) {
+      const r = img.getBoundingClientRect();
+      const w = Math.min(rect.right, r.right) - Math.max(rect.left, r.left), h = Math.min(rect.bottom, r.bottom) - Math.max(rect.top, r.top);
+      if (w > 0 && h > 0 && w * h > area) { area = w * h; best = { img, r }; }
+    }
+    if (!best) throw new Error('Draw the box over a page.');
+    const { img, r } = best, sx = img.naturalWidth / r.width, sy = img.naturalHeight / r.height;
+    const x = Math.max(rect.left, r.left) - r.left, y = Math.max(rect.top, r.top) - r.top;
+    const w = Math.min(rect.right, r.right) - r.left - x, h = Math.min(rect.bottom, r.bottom) - r.top - y;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(16, Math.round(w * sx)); canvas.height = Math.max(16, Math.round(h * sy));
+    const draw = source => canvas.getContext('2d').drawImage(source, x * sx, y * sy, w * sx, h * sy, 0, 0, canvas.width, canvas.height);
+    draw(img);
+    const blob = () => new Promise((ok, no) => { try { canvas.toBlob(b => b ? ok(b) : no(new Error('Couldn\'t copy the page.')), 'image/png'); } catch (e) { no(e); } });
+    try { return await blob(); }
+    catch { // the page came from another site: fetch it through Sekai instead
+      const bitmap = await createImageBitmap(await (await fetch(img.currentSrc || img.src)).blob());
+      draw(bitmap); return blob();
+    }
+  }
+  function ocrPopup(text, rect, ctx) {
+    close();
+    pop = document.createElement('div');
+    pop.className = 'om-ja-pop'; pop.setAttribute('role', 'dialog');
+    const chars = [...text];
+    pop.innerHTML = `<div class="ocr" lang="ja">${chars.map((c, i) => `<span data-c="${i}">${esc(c)}</span>`).join('')}</div><div class="hint">Tap where a word starts.</div><div class="res"></div>`;
+    document.body.append(pop);
+    let state = { result: { results: [] }, ctx };
+    const res = pop.querySelector('.res');
+    const at = async i => {
+      const rest = chars.slice(i).join('');
+      for (const sp of pop.querySelectorAll('[data-c]')) sp.classList.remove('on');
+      const result = await V().api(`/api/lang/lookup?text=${encodeURIComponent(rest.slice(0, 20))}`).catch(error => { toast(error.message); return null; });
+      if (!result || !pop) return;
+      for (let k = i; k < i + (result.matched || 1); k++) pop.querySelector(`[data-c="${k}"]`)?.classList.add('on');
+      state = { result, ctx: { ...ctx, surface: rest } };
+      res.innerHTML = entriesHtml(result, rest);
+      place(rect);
+    };
+    pop.addEventListener('click', e => { const c = e.target.closest('[data-c]'); if (c) at(Number(c.dataset.c)); });
+    bindAdd(pop, () => state);
+    place(rect);
+    const first = chars.findIndex(c => JA.test(c));
+    if (first >= 0) at(first);
+  }
+  function scanMode() {
+    if (document.querySelector('.om-scan-layer')) return;
+    const layer = document.createElement('div');
+    layer.className = 'om-scan-layer';
+    layer.innerHTML = '<div class="tip">Draw a box round the Japanese text <button type="button" data-x>Cancel</button></div><div class="box" hidden></div>';
+    const box = layer.querySelector('.box');
+    let start = null;
+    const done = () => layer.remove();
+    layer.addEventListener('pointerdown', e => {
+      if (e.target.closest('[data-x]')) { done(); return; }
+      start = { x: e.clientX, y: e.clientY }; layer.setPointerCapture(e.pointerId); box.hidden = false;
+      Object.assign(box.style, { left: `${start.x}px`, top: `${start.y}px`, width: '0px', height: '0px' });
+    });
+    layer.addEventListener('pointermove', e => {
+      if (!start) return;
+      Object.assign(box.style, { left: `${Math.min(start.x, e.clientX)}px`, top: `${Math.min(start.y, e.clientY)}px`, width: `${Math.abs(e.clientX - start.x)}px`, height: `${Math.abs(e.clientY - start.y)}px` });
+    });
+    layer.addEventListener('pointerup', async e => {
+      if (!start) return;
+      const rect = new DOMRect(Math.min(start.x, e.clientX), Math.min(start.y, e.clientY), Math.abs(e.clientX - start.x), Math.abs(e.clientY - start.y));
+      start = null;
+      if (rect.width < 14 || rect.height < 14) { box.hidden = true; toast('Drag to draw a box round the text.'); return; }
+      layer.classList.add('busy'); layer.querySelector('.tip').textContent = 'Reading…';
+      try {
+        const image = await crop(rect);
+        const r = await fetch('/api/lang/ocr', { method: 'POST', headers: { 'X-OmniReader': '1', 'Content-Type': 'image/png' }, body: image, credentials: 'same-origin' });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error?.message || 'Couldn\'t read that.');
+        done();
+        if (!j.text) { toast('No text found there. Try a tighter box.'); return; }
+        ocrPopup(j.text, rect, { sentence: j.text, source: document.querySelector('.reader-heading, .reader-topbar h1, .reader-topbar strong')?.textContent?.trim() || '' });
+      } catch (error) { done(); toast(error.message); }
+    });
+    addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { done(); removeEventListener('keydown', esc); } });
+    document.body.append(layer);
+  }
+  V()?.onPage(l => l.pathname.startsWith('/read/'), async () => {
+    if (document.querySelector('.om-scan')) return;
+    const s = await getStatus();
+    if (!s || s.dictionary.state !== 'ready' || document.querySelector('.om-scan')) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'om-scan'; b.lang = 'ja'; b.title = 'Read Japanese text on the page'; b.textContent = '文';
+    b.addEventListener('click', async () => {
+      const st = await getStatus(true);
+      if (!st.ocr.ready) { toast(st.ocr.loading ? 'Text reading is still starting on the server. Try again in a minute.' : st.anki.server ? 'Text reading isn\'t installed on your server yet. See Settings → Japanese & Anki.' : 'Text reading runs on a Sekai server, not on this PC.'); return; }
+      if (!pageImages().length) { toast('This works on manga pages. For novels, just tap a word.'); return; }
+      scanMode();
+    });
+    document.body.append(b);
+  });
 
   // ---- English ⇄ 日本語: the same series on a Japanese source ----
   const local = id => /^(local|books):/.test(id);
@@ -228,15 +347,15 @@
       sessionStorage.removeItem(JUMP);
       let tries = 0; const t = setInterval(() => { const sc = scroller(); if (sc) sc.scrollTop = jump.fraction * (sc.scrollHeight - sc.clientHeight); if (++tries > 8) clearInterval(t); }, 600);
     }
-    const old = document.querySelector('.om-lv.reader');
+    const old = document.querySelector('.om-lv.om-lv-reader');
     if (!titleId || local(titleId) || old?.dataset.ch === chapterId || document.body.dataset.omLvr === chapterId) return;
     old?.remove();
     document.body.dataset.omLvr = chapterId;
     const v = await versionOf(titleId).catch(() => null);
     delete document.body.dataset.omLvr;
-    if (!v || !location.pathname.includes(encodeURIComponent(chapterId)) || document.querySelector('.om-lv.reader')) return;
-    document.body.insertAdjacentHTML('beforeend', switcher(v.lang, 'reader'));
-    const el = document.querySelector('.om-lv.reader');
+    if (!v || !location.pathname.includes(encodeURIComponent(chapterId)) || document.querySelector('.om-lv.om-lv-reader')) return;
+    document.body.insertAdjacentHTML('beforeend', switcher(v.lang, 'om-lv-reader'));
+    const el = document.querySelector('.om-lv.om-lv-reader');
     el.dataset.ch = chapterId;
     el.addEventListener('click', async e => {
       const b = e.target.closest('button[data-l]'); if (!b || b.classList.contains('on')) return;
@@ -283,6 +402,10 @@
         <div class="row">${busy ? '' : `<button type="button" class="button ${d.state === 'ready' ? 'button-outline' : 'button-primary'}" data-dl>${d.state === 'ready' ? 'Update dictionary' : 'Download Japanese dictionary (about 20 MB)'}</button>`}
           <label class="ck"><input type="checkbox" data-tap ${tapOn() ? 'checked' : ''}> Tap Japanese words to look them up</label></div>
         <p class="st">JMdict by the Electronic Dictionary Research and Development Group (CC BY-SA 4.0), via jmdict-simplified.</p>
+        <h3>Text in manga</h3>
+        <p class="settings-description">In a manga chapter, tap <b lang="ja">文</b> and draw a box round a speech bubble: Sekai reads the text (manga-ocr) so you can tap its words.</p>
+        <p class="st ${s.ocr?.ready ? 'ok' : s.ocr?.error ? 'bad' : ''}">${s.ocr?.ready ? '● Ready' : s.ocr?.loading ? '● Starting (the first start downloads its model)…' : s.ocr?.error ? `● ${esc(s.ocr.error)}`
+          : a.server ? 'Not installed. Install it once on the server: connect with SSH and run <code>sudo bash /opt/sekai/deploy/ocr.sh</code> (about 10 minutes and 3 GB; your friends\' copies use it too).' : 'This runs on your Sekai server rather than on this PC.'}</p>
         <h3>Anki cards</h3>
         <p class="settings-description">${ios ? 'On this iPhone, <b>+ AnkiMobile</b> opens the card in AnkiMobile to save. ' : ''}${a.server
           ? `${ios ? 'On a computer, cards' : 'Cards'} wait here until your PC collects them and adds them to Anki desktop: it needs Sekai and Anki open, the <b>AnkiConnect</b> add-on, and the bridge link from Settings → Discord pasted into the PC's Sekai. AnkiWeb sync then puts them on all your devices.`
