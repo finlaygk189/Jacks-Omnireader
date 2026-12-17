@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-17
+- **Fix: 文 button, language switch and word pop-ups hidden in the reader.** The reader sits on top of the page (layer 1000) and these were drawn underneath it; they're now above it.
 - **日本語 in the reader looks further:** if the linked Japanese version doesn't have that chapter (a raw site that starts at chapter 171, say), the switch tries your other Japanese sources for it before giving up.
 - **Fix: "Too many requests" on the server.** When a chapter's pages fail, the reader searches your other sources for the same chapter, which takes a lot of requests and could hit the limit of 300 a minute. In server mode (one signed-in person per copy) the limit is now 3000 a minute; a PC shared on Wi-Fi keeps 300.
 - **Pick a different Japanese version:** a ⋯ button beside English | 日本語 on a series page lists the other Japanese versions to switch to. The automatic pick now prefers Japanese-only sources (Shonen Jump+, Rawkuma) over many-language ones like MangaFire, and skips many-language sources you've turned off.
