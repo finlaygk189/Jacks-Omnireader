@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-17
+- **Panels for manhwa and webtoons:** ▣ Panels now treats a long-strip chapter as one tall picture, so a panel that runs over the edge of a slice is shown whole instead of in two pieces. Speech bubbles, sound effects and specks of white space floating between panels join the nearest panel instead of being shown on their own, and very tall panels are shown wider and stepped through in screen-sized parts. Swiping up or down works as well as left and right. Printed manga pages also fold stray words in the gutters into a panel.
 - **Fix: long-strip pages of different sizes didn't line up.** Webtoon chapters are often cut into slices of different heights, and with "Fit to height" or "Original resolution" each slice got its own width. In the vertical reader every page now gets the same width (the chapter's typical one).
 - **Fix: blank covers for Japanese and raw sources.** Some sites (Rawkuma, KLManga, Shonen Jump+) refuse to hand over cover images. When that happens Sekai now shows the cover from the series' other-language version, or failing that its AniList cover.
 - **Fix: 文 and English | 日本語 covered the music player.** While something is playing, they now sit just above the now-playing card instead of on top of it, and drop back down when it closes.

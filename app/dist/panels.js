@@ -78,22 +78,147 @@
     const page = trim({ x0: 0, y0: 0, x1: W, y1: H });
     let found = rec(page, true, 0).filter(r => (r.x1 - r.x0) * (r.y1 - r.y0) >= W * H * 0.006 && r.x1 - r.x0 >= 8 && r.y1 - r.y0 >= 8);
     if (!found.length || found.length > 40) found = [page];
+    // A lone word, a bubble or a speck of white space isn't a panel: fold small pieces into their nearest neighbour.
+    const area = r => (r.x1 - r.x0) * (r.y1 - r.y0);
+    for (let guard = 0; found.length > 1 && guard < 40; guard++) {
+      const i = found.findIndex(r => area(r) < W * H * 0.025);
+      if (i < 0) break;
+      const a = found[i], cx = (a.x0 + a.x1) / 2, cy = (a.y0 + a.y1) / 2;
+      let best = -1, bd = Infinity;
+      found.forEach((b, j) => { if (j === i) return; const d = Math.hypot((b.x0 + b.x1) / 2 - cx, (b.y0 + b.y1) / 2 - cy); if (d < bd) { bd = d; best = j; } });
+      const b = found[best];
+      found[best] = { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) };
+      found.splice(i, 1);
+    }
     return found.map(r => ({ x: r.x0 / W, y: r.y0 / H, w: (r.x1 - r.x0) / W, h: (r.y1 - r.y0) / H }));
   }
 
-  async function panelsFor(img) {
+  const pageData = new Map(); // src -> Promise<{ im, panels }>
+  function panelsFor(img) {
     const src = img.currentSrc || img.src;
-    if (!cache.has(src)) {
+    if (!pageData.has(src)) {
       const rtl = !!img.closest('.reader-rtl');
-      cache.set(src, loadImage(src).then(im => ({ im, panels: detect(im, rtl) })));
+      pageData.set(src, loadImage(src).then(im => ({ im, panels: detect(im, rtl) })));
     }
-    return cache.get(src);
+    return pageData.get(src);
   }
+
+  /* ---------- long strips (webtoons / manhwa): the chapter is one tall picture cut into slices ----------
+     Panels are found across the whole strip, so a panel that runs over a slice edge stays whole. Gutters are
+     bands of plain colour (white, black or any flat tone) at least a few rows tall; bits between them that are
+     too small or nearly empty (a speech bubble or a sound effect floating in the gutter) join the nearest panel. */
+  const PW = 360; // profile width
+  const profiles = new Map(); // src -> Promise<{ im, rows: Float32Array (ink per row), gut: Uint8Array }>
+  function profileFor(src) {
+    if (!profiles.has(src)) profiles.set(src, loadImage(src).then(im => {
+      const nw = im.naturalWidth, nh = im.naturalHeight;
+      const H = Math.max(1, Math.round(nh * PW / Math.max(1, nw)));
+      const c = document.createElement('canvas'); c.width = PW; c.height = H;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(im, 0, 0, PW, H);
+      let data = null;
+      try { data = ctx.getImageData(0, 0, PW, H).data; } catch { /* unreadable: treat as all content */ }
+      const ink = new Float32Array(H), gut = new Uint8Array(H), bins = new Uint16Array(32);
+      for (let y = 0; y < H; y++) {
+        if (!data) { ink[y] = 1; continue; }
+        bins.fill(0);
+        const o = y * PW * 4;
+        for (let x = 0; x < PW; x++) { const i = o + x * 4; bins[(data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 11]++; }
+        let top = 0; for (let b = 1; b < 32; b++) if (bins[b] > bins[top]) top = b;
+        const near = bins[top] + (top > 0 ? bins[top - 1] : 0) + (top < 31 ? bins[top + 1] : 0);
+        ink[y] = 1 - near / PW;
+        gut[y] = ink[y] <= 0.012 ? 1 : 0;
+      }
+      return { im, ink, gut, H };
+    }));
+    return profiles.get(src);
+  }
+
+  async function buildStrip(pages, onProgress) {
+    const list = new Array(pages.length);
+    let done = 0, next = 0;
+    const worker = async () => {
+      while (next < pages.length) {
+        const i = next++;
+        try { list[i] = await profileFor(pages[i].currentSrc || pages[i].src); } catch { list[i] = null; }
+        onProgress?.(++done, pages.length);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    const slices = []; let row = 0;
+    list.forEach((p, i) => { if (p) { slices.push({ el: pages[i], im: p.im, p, r0: row, r1: row + p.H }); row += p.H; } });
+    if (!slices.length) return null;
+    const total = row, ink = new Float32Array(total), gut = new Uint8Array(total);
+    for (const sl of slices) { ink.set(sl.p.ink, sl.r0); gut.set(sl.p.gut, sl.r0); }
+    // Content runs separated by gutters at least minGap rows tall.
+    const minGap = Math.round(PW * 0.035);
+    let runs = [], start = -1, gap = 0;
+    for (let y = 0; y < total; y++) {
+      if (!gut[y]) { if (start < 0) start = y; gap = 0; continue; }
+      if (start >= 0 && ++gap >= minGap) { runs.push({ a: start, b: y - gap + 1 }); start = -1; gap = 0; }
+    }
+    if (start >= 0) runs.push({ a: start, b: total - gap });
+    const inkOf = r => { let t = 0; for (let y = r.a; y < r.b; y++) t += ink[y]; return t / Math.max(1, r.b - r.a); };
+    const small = r => r.b - r.a < PW * 0.14 || (r.b - r.a < PW * 0.5 && inkOf(r) < 0.1);
+    for (let guard = 0; runs.length > 1 && guard < 5000; guard++) {
+      const i = runs.findIndex(small);
+      if (i < 0) break;
+      const up = i > 0 ? runs[i].a - runs[i - 1].b : Infinity, down = i < runs.length - 1 ? runs[i + 1].a - runs[i].b : Infinity;
+      const j = up <= down ? i - 1 : i + 1;
+      runs[Math.min(i, j)] = { a: Math.min(runs[i].a, runs[j].a), b: Math.max(runs[i].b, runs[j].b) };
+      runs.splice(Math.max(i, j), 1);
+    }
+    if (!runs.length) runs = [{ a: 0, b: total }];
+    // A little breathing room above and below each panel, without reaching into the next one.
+    const pad = Math.round(PW * 0.012);
+    const panels = runs.map((r, i) => ({
+      a: Math.max(i ? Math.ceil((runs[i - 1].b + r.a) / 2) : 0, r.a - pad),
+      b: Math.min(i < runs.length - 1 ? Math.floor((r.b + runs[i + 1].a) / 2) : total, r.b + pad),
+    }));
+    return { slices, panels, total };
+  }
+
+  /* ---------- views: what one step shows ---------- */
+  // A view is a box in "units" with the image parts that fill it. In long strips, panels much taller than the screen are
+  // shown wider and stepped through in screen-sized pieces instead of being shrunk to a sliver.
+  function stripView(strip, a, b) {
+    const parts = [];
+    for (const sl of strip.slices) {
+      const top = Math.max(a, sl.r0), bot = Math.min(b, sl.r1);
+      if (bot <= top) continue;
+      const nh = sl.im.naturalHeight, h = sl.r1 - sl.r0;
+      parts.push({ im: sl.im, sx: 0, sw: sl.im.naturalWidth, sy: (top - sl.r0) / h * nh, sh: (bot - top) / h * nh, dx: 0, dw: PW, dy: top - a, dh: bot - top });
+    }
+    const mid = (a + b) / 2, home = strip.slices.find(sl => mid >= sl.r0 && mid < sl.r1) || strip.slices[0];
+    return { w: PW, h: b - a, parts, el: home.el, src: home.im.src, at: (a - home.r0) / (home.r1 - home.r0), y: a };
+  }
+  function pageView(data, el, p) {
+    const { im } = data, nw = im.naturalWidth, nh = im.naturalHeight;
+    const sx = p.x * nw, sy = p.y * nh, sw = p.w * nw, sh = p.h * nh;
+    return { w: sw, h: sh, parts: [{ im, sx, sy, sw, sh, dx: 0, dy: 0, dw: sw, dh: sh }], el, src: im.src, at: p.y };
+  }
+  const box = () => { const pad = 18, barH = 64; return { x: pad, y: pad, w: Math.max(50, innerWidth - pad * 2), h: Math.max(50, innerHeight - pad * 2 - barH) }; };
+  // Split a view into screen-sized pieces when fitting it whole would leave it as a narrow column.
+  function pieces(v, cut) {
+    const vp = box();
+    const whole = Math.min(vp.w / v.w, vp.h / v.h), target = Math.min(vp.w, 720);
+    if (v.w * whole >= target * 0.75) return [v];
+    const s = Math.min(target / v.w, 8), win = vp.h / s, stride = win * 0.85, out = [];
+    for (let t = 0; ; t += stride) {
+      const top = Math.min(t, v.h - win);
+      out.push(Object.assign(cut(top, top + win), { piece: true }));
+      if (top + win >= v.h - 1) break;
+    }
+    return out;
+  }
+  const stripPieces = (strip, a, b) => pieces(stripView(strip, a, b), (t0, t1) => stripView(strip, a + t0, a + t1));
+  const pagePieces = (data, el, p) => [pageView(data, el, p)]; // printed pages: a tall panel is shown whole
 
   /* ---------- viewer ---------- */
   const css = `
   #om-pv{position:fixed;inset:0;z-index:1004;background:#050506;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
-  #om-pv img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;max-height:none;transition:transform .38s ease,clip-path .38s ease;will-change:transform}
+  #om-pv canvas{position:absolute;inset:0;width:100%;height:100%;transition:opacity .18s ease}
+  #om-pv canvas.fade{opacity:.25}
   #om-pv .om-pv-bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:10px;padding:12px max(16px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom));font:13px Inter,system-ui,sans-serif;color:#e9e5dd;background:linear-gradient(transparent,#000c);opacity:.9}
   #om-pv button{font:inherit;color:inherit;background:#202123;border:1px solid #ffffff26;border-radius:999px;padding:7px 14px;cursor:pointer}
   #om-pv button:hover{border-color:#c8dd9b}
@@ -113,7 +238,8 @@
   btn.textContent = '▣ Panels';
   btn.title = 'Read panel by panel (P)';
 
-  let view = null; // { root, img, info, pages, page, panel, data }
+  // view: { root, canvas, info, pages, strip?, views, i, page, label }
+  let view = null;
 
   const pageImages = () => [...document.querySelectorAll('.reader .reader-viewport .reader-comic img')]
     .filter(im => !im.closest('.reader-image-error'));
@@ -129,60 +255,104 @@
     });
     return best;
   }
-
-  function place(animate = true) {
-    if (!view?.data) return;
-    const { im, panels } = view.data;
-    const p = panels[view.panel];
-    const nw = im.naturalWidth, nh = im.naturalHeight;
-    const pad = 18, barH = 64;
-    const vw = innerWidth - pad * 2, vh = innerHeight - pad * 2 - barH;
-    const px = p.x * nw, py = p.y * nh, pw = p.w * nw, ph = p.h * nh;
-    const s = Math.min(vw / pw, vh / ph, 8);
-    const tx = pad + vw / 2 - (px + pw / 2) * s;
-    const ty = pad + vh / 2 - (py + ph / 2) * s;
-    const img = view.img;
-    if (!animate) img.style.transition = 'none';
-    img.style.width = `${nw}px`;
-    img.style.height = `${nh}px`;
-    img.style.transform = `translate(${tx}px,${ty}px) scale(${s})`;
-    // Hide the rest of the page around the current panel (with a little breathing room).
-    const m = 4 / s;
-    img.style.clipPath = `inset(${Math.max(0, py - m)}px ${Math.max(0, nw - px - pw - m)}px ${Math.max(0, nh - py - ph - m)}px ${Math.max(0, px - m)}px)`;
-    if (!animate) { void img.offsetWidth; img.style.transition = ''; }
-    view.info.textContent = `Page ${view.page + 1} of ${view.pages.length} · Panel ${view.panel + 1} of ${panels.length}`;
+  // Long strip = the vertical reader showing a webtoon: slices much taller than a printed page, or artwork that
+  // carries on from the bottom of one slice into the top of the next (printed pages have margins).
+  async function isStrip(pages, start) {
+    if (!document.querySelector('.reader .reader-comic-vertical')) return false;
+    const r = pages.filter(im => im.naturalWidth).map(im => im.naturalHeight / im.naturalWidth).sort((a, b) => a - b);
+    if (r.length && r[r.length >> 1] > 1.7) return true;
+    const from = Math.max(0, Math.min(start, pages.length - 8)), near = pages.slice(from, from + 8);
+    if (near.length < 2) return false;
+    const ps = await Promise.all(near.map(im => profileFor(im.currentSrc || im.src).catch(() => null)));
+    let joins = 0, seen = 0;
+    for (let i = 0; i + 1 < ps.length; i++) {
+      if (!ps[i] || !ps[i + 1]) continue;
+      seen++;
+      const edge = (p, from, dir) => { let n = 0; for (let k = 0, y = from; k < 3 && y >= 0 && y < p.H; k++, y += dir) if (!p.gut[y]) n++; return n >= 2; };
+      if (edge(ps[i], ps[i].H - 1, -1) || edge(ps[i + 1], 0, 1)) joins++;
+    }
+    return seen > 0 && joins / seen >= 0.3;
   }
 
-  async function showPage(index, panel) {
-    const target = view.pages[index];
+  function draw() {
+    if (!view) return;
+    const v = view.views[view.i];
+    const c = view.canvas, dpr = Math.min(devicePixelRatio || 1, 3);
+    c.width = Math.round(innerWidth * dpr); c.height = Math.round(innerHeight * dpr);
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    if (!v) return;
+    const vp = box(), s = Math.min(vp.w / v.w, vp.h / v.h, v.piece ? Math.min(vp.w, 720) / v.w : 8, 8);
+    const ox = vp.x + (vp.w - v.w * s) / 2, oy = vp.y + (vp.h - v.h * s) / 2;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    for (const p of v.parts) {
+      try { ctx.drawImage(p.im, p.sx, p.sy, p.sw, p.sh, ox + p.dx * s, oy + p.dy * s, p.dw * s, p.dh * s); } catch { /* skip a broken slice */ }
+    }
+    document.documentElement.dataset.omPanelSrc = v.src; // lets the soundtrack follow panel view
+    view.info.textContent = view.strip
+      ? `Panel ${view.views[view.i].n + 1} of ${view.count}${view.views[view.i].of > 1 ? ` · part ${view.views[view.i].k + 1}/${view.views[view.i].of}` : ''}`
+      : `Page ${view.page + 1} of ${view.pages.length} · ${view.views.length > 1 ? `Panel ${view.i + 1} of ${view.views.length}` : 'Whole page'}`;
+  }
+  function show(i) {
+    view.i = i;
+    view.canvas.classList.add('fade');
+    requestAnimationFrame(() => { draw(); requestAnimationFrame(() => view?.canvas.classList.remove('fade')); });
+  }
+
+  function stripViews(strip) {
+    const out = [];
+    strip.panels.forEach((p, n) => { const ps = stripPieces(strip, p.a, p.b); ps.forEach((v, k) => out.push(Object.assign(v, { n, k, of: ps.length }))); });
+    return out;
+  }
+  async function openStrip(start) {
+    view.info.textContent = 'Finding panels…';
+    const strip = await buildStrip(view.pages, (d, t) => { if (view) view.info.textContent = `Finding panels… ${d}/${t}`; });
+    if (!view) return;
+    if (!strip) { view.info.textContent = 'The pages could not be loaded'; return; }
+    view.strip = strip; view.views = stripViews(strip); view.count = strip.panels.length;
+    const sl = strip.slices.find(x => x.el === view.pages[start]) || strip.slices[0];
+    const i = view.views.findIndex(v => v.y + v.h > sl.r0 + 2);
+    show(Math.max(0, i));
+  }
+  async function loadPage(index, which) {
     view.info.textContent = 'Finding panels…';
     let data;
-    try { data = await panelsFor(target); } catch { data = null; }
+    try { data = await panelsFor(view.pages[index]); } catch { data = null; }
     if (!view) return;
     if (!data) { view.info.textContent = `Page ${index + 1} could not be loaded`; return; }
-    const changed = view.page !== index;
     view.page = index;
-    view.data = data;
-    view.panel = panel === 'last' ? data.panels.length - 1 : panel;
-    if (changed || !view.img.src) view.img.src = data.im.src;
-    document.documentElement.dataset.omPanelSrc = data.im.src; // lets the soundtrack follow panel view
-    place(!changed);
-    // Warm up the next page so stepping onto it is instant.
+    view.views = data.panels.flatMap(p => pagePieces(data, view.pages[index], p));
+    show(which === 'last' ? view.views.length - 1 : 0);
     if (view.pages[index + 1]) panelsFor(view.pages[index + 1]).catch(() => {});
   }
 
-  function step(dir) {
-    if (!view?.data) return;
-    const next = view.panel + dir;
-    if (next >= 0 && next < view.data.panels.length) { view.panel = next; place(true); return; }
+  async function step(dir) {
+    if (!view?.views.length) return;
+    const next = view.i + dir;
+    if (next >= 0 && next < view.views.length) { show(next); return; }
     // Pages may have been added below (next chapter) since the viewer opened.
-    view.pages = pageImages();
-    const cur = view.pages.indexOf(view.current) >= 0 ? view.pages.indexOf(view.current) : view.page;
+    const fresh = pageImages();
+    if (view.strip) {
+      if (dir < 0) { view.info.textContent = 'Start of the loaded pages'; return; }
+      if (fresh.length <= view.pages.length) { view.info.textContent = 'End of the loaded pages · press Esc to return'; return; }
+      const here = view.views[view.i], end = here.y + here.h;
+      view.pages = fresh;
+      view.info.textContent = 'Finding panels…';
+      const strip = await buildStrip(fresh);
+      if (!view || !strip) return;
+      view.strip = strip; view.views = stripViews(strip); view.count = strip.panels.length;
+      const i = view.views.findIndex(v => v.y >= end - 2);
+      show(i < 0 ? view.views.length - 1 : i);
+      return;
+    }
+    view.pages = fresh;
+    const cur = fresh.indexOf(view.current) >= 0 ? fresh.indexOf(view.current) : view.page;
     const np = cur + dir;
     if (np < 0) { view.info.textContent = 'Start of the loaded pages'; return; }
-    if (np >= view.pages.length) { view.info.textContent = 'End of the loaded pages · press Esc to return'; return; }
-    view.current = view.pages[np];
-    showPage(np, dir > 0 ? 0 : 'last');
+    if (np >= fresh.length) { view.info.textContent = 'End of the loaded pages · press Esc to return'; return; }
+    view.current = fresh[np];
+    loadPage(np, dir > 0 ? 0 : 'last');
   }
 
   function open() {
@@ -193,35 +363,43 @@
     root.id = 'om-pv';
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-label', 'Panel view');
-    root.innerHTML = `<img alt="Current panel">
+    root.innerHTML = `<canvas aria-label="Current panel"></canvas>
       <button type="button" class="om-pv-close" aria-label="Close panel view">✕</button>
       <div class="om-pv-bar"><button type="button" class="om-pv-prev">‹ Prev</button><span class="om-pv-info"></span><button type="button" class="om-pv-next">Next ›</button></div>`;
     document.body.appendChild(root);
     const start = mostVisible(pages);
-    view = { root, img: root.querySelector('img'), info: root.querySelector('.om-pv-info'), pages, page: -1, panel: 0, data: null, current: pages[start] };
+    view = { root, canvas: root.querySelector('canvas'), info: root.querySelector('.om-pv-info'), pages, views: [], i: 0, page: start, current: pages[start], strip: null };
     root.querySelector('.om-pv-close').addEventListener('click', e => { e.stopPropagation(); close(); });
     root.querySelector('.om-pv-prev').addEventListener('click', e => { e.stopPropagation(); step(-1); });
     root.querySelector('.om-pv-next').addEventListener('click', e => { e.stopPropagation(); step(1); });
     root.addEventListener('click', e => step(e.clientX < innerWidth * 0.4 ? -1 : 1));
     root.addEventListener('wheel', e => { e.preventDefault(); if (Math.abs(e.deltaY) > 4) step(e.deltaY > 0 ? 1 : -1); }, { passive: false });
     let touch = null;
-    root.addEventListener('touchstart', e => { touch = e.touches.length === 1 ? { x: e.touches[0].clientX, t: Date.now() } : null; }, { passive: true });
+    root.addEventListener('touchstart', e => { touch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() } : null; }, { passive: true });
     root.addEventListener('touchend', e => {
       if (!touch) return;
-      const dx = e.changedTouches[0].clientX - touch.x;
-      if (Math.abs(dx) > 50 && Date.now() - touch.t < 700) { e.preventDefault(); step(dx < 0 ? 1 : -1); }
+      const dx = e.changedTouches[0].clientX - touch.x, dy = e.changedTouches[0].clientY - touch.y;
+      if (Date.now() - touch.t < 700 && Math.max(Math.abs(dx), Math.abs(dy)) > 50) {
+        e.preventDefault();
+        step(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : -1) : (dy < 0 ? 1 : -1));
+      }
       touch = null;
     });
-    showPage(start, 0);
+    view.info.textContent = 'Finding panels…';
+    isStrip(pages, start).catch(() => false).then(strip => { if (view) { if (strip) openStrip(start); else loadPage(start, 0); } });
   }
 
   function close() {
     if (!view) return;
-    const target = view.current || view.pages[view.page];
+    const v = view.views[view.i];
+    const target = v?.el || view.current || view.pages[view.page];
     view.root.remove();
     delete document.documentElement.dataset.omPanelSrc;
     view = null;
-    target?.scrollIntoView({ block: 'start' });
+    if (!target) return;
+    target.scrollIntoView({ block: 'start' });
+    const vp = document.querySelector('.reader .reader-viewport');
+    if (vp && v?.at > 0) vp.scrollTop += v.at * target.getBoundingClientRect().height;
   }
 
   btn.addEventListener('click', e => { e.stopPropagation(); open(); });
@@ -240,7 +418,7 @@
     if (map[k]) { e.preventDefault(); e.stopImmediatePropagation(); step(map[k]); return; }
     e.stopImmediatePropagation(); // keep reader shortcuts from acting behind the viewer
   }, true);
-  window.addEventListener('resize', () => place(false));
+  window.addEventListener('resize', () => { if (view?.views.length) draw(); });
 
   /* ---------- show the button only in the comic reader ---------- */
   let lastReader = null;
