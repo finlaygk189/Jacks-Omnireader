@@ -51,7 +51,7 @@ Sekai can run on a small server instead of your PC, for example Oracle Cloud's f
 3. On your PC: **Settings → Move to a server → Save my Sekai for a server**. On the server's Sekai (open the address the installer printed): **Settings → This server → Import from your PC**.
 4. Install Tailscale on your phone, sign in with the same account, and open the server's address.
 
-The server updates itself from GitHub every night. Change the password with `cd /opt/sekai/app && DATA_DIR=/opt/sekai/data npm run password`. Discord status needs Sekai on your PC; everything else works on the server.
+The server updates itself from GitHub every night. Change the password with `cd /opt/sekai/app && DATA_DIR=/opt/sekai/data npm run password`. Discord status needs a computer with Discord open to pass it on: double-click **Sekai Discord.vbs** in the Sekai folder on your PC or laptop (a small tray app, no need to run Sekai) and paste the bridge link from the server's Settings → Discord. Everything else works on the server.
 
 ### Sources behind Cloudflare (server)
 

@@ -79,14 +79,14 @@
       const x = settings;
       box.innerHTML = `<h2>Discord</h2>
         <h3>Status on your profile</h3>
-        ${x.server ? `<p class="settings-description">This server has no Discord app beside it, so the Sekai on your PC shows your status for it, whenever your PC is on with Discord open. It works when you read on your phone too.</p>
+        ${x.server ? `<p class="settings-description">Discord only lets apps on the same computer set your status, so a computer with Discord open passes it on for this server, whenever it's on. It works when you read on your phone too.</p>
         <ol><li>Click <b>Get bridge link</b> and copy it.</li>
-          <li>On your PC (with Tailscale on), open Sekai at <b>127.0.0.1:3000</b> → Settings → Discord, paste it under <b>Sekai on a server?</b> and Save.</li></ol>
+          <li>On your PC or laptop (with Tailscale on), either double-click <b>Sekai Discord.vbs</b> in the Sekai folder and paste the link when it asks (a small tray app, no need to run Sekai), or open Sekai at <b>127.0.0.1:3000</b> → Settings → Discord and paste it under <b>Sekai on a server?</b></li></ol>
         <div class="row"><button type="button" class="button button-outline" data-key>${x.bridgeKey ? 'Get a new bridge link' : 'Get bridge link'}</button></div>
         ${bridgeLink ? `<div class="row"><input type="text" readonly data-link value="${esc(bridgeLink)}"><button type="button" class="button button-outline" data-copy>Copy</button></div><p class="st">Keep it private. Getting a new link stops the old one working.</p>` : ''}
         <div class="row"><label class="ck"><input type="checkbox" data-presence ${x.presence ? 'checked' : ''}> Show my status</label>
           <label class="ck"><input type="checkbox" data-titles ${x.showTitles ? 'checked' : ''}> Show titles and chapters (off: just "Reading manga")</label></div>
-        <p class="st ${x.presence ? (x.bridgeSeen != null && x.bridgeSeen < 60_000 ? 'ok' : 'bad') : ''}">${!x.presence ? 'Off' : x.bridgeSeen != null && x.bridgeSeen < 60_000 ? '● Your PC is showing your status' : x.bridgeKey ? '● Waiting for your PC (on, with Sekai and Discord running and the bridge link pasted)' : '● Not set up yet'}</p>`
+        <p class="st ${x.presence ? (x.bridgeSeen != null && x.bridgeSeen < 60_000 ? 'ok' : 'bad') : ''}">${!x.presence ? 'Off' : x.bridgeSeen != null && x.bridgeSeen < 60_000 ? '● Your computer is showing your status' : x.bridgeKey ? '● Waiting for your PC (on, with Discord open and Sekai Discord or Sekai running)' : '● Not set up yet'}</p>`
         : `<p class="settings-description">Shows what you're reading or watching on your Discord profile, through the Discord app on this PC (works when you read on your phone too).</p>
         <ol><li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a> → <b>New Application</b>, name it <b>Sekai</b> (that name is what your profile shows).</li>
           <li>Copy its <b>Application ID</b> and paste it here.</li></ol>

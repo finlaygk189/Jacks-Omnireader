@@ -266,7 +266,7 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
     if (!onServer || !key || given.length !== key.length || !timingSafeEqual(Buffer.from(given), Buffer.from(key))) { res.status(401).json({ error: { message: 'Bad key.' } }); return; }
     bridgeSeenAt = Date.now();
     relay.seen?.(req.get('x-sekai-relay') || undefined);
-    res.set('Cache-Control', 'no-store').json({ activity: await build() });
+    res.set('Cache-Control', 'no-store').json({ activity: await build(), appId: read().appId || null }); // appId: public, for the Sekai Discord helper
   });
   router.use((error: any, _req: Request, res: any, _next: any) => {
     res.status(error instanceof z.ZodError ? 400 : 500).json({ error: { message: error instanceof z.ZodError ? (error.issues?.[0]?.message || 'Invalid settings.') : 'Discord request failed.' } });
