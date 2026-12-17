@@ -311,14 +311,34 @@
     s.onerror = () => { ytApiPromise = null; reject(Error('The YouTube player could not load.')); };
     document.head.appendChild(s);
   });
+  // Two players take turns: the next song starts on the spare one underneath while the current one fades
+  // out, so a change of song or mood is a crossfade instead of a second of silence while YouTube loads.
+  // iPhones and iPads only let a player start sound after a tap, so there it stays one player with fades.
+  const CAN_CROSSFADE = !(/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  let ytOther = null, ytOtherP = null, ytFading = false, ytBusy = false;
   async function ytPlayer() {
     if (yt) return yt;
     const YT = await ytApi();
     corner.classList.toggle('has-yt', true);
     corner.classList.toggle('om-hidden', false); // the player must be on screen to start
-    const box = document.createElement('div');
-    corner.querySelector('.om-np-video').replaceChildren(box);
-    yt = await new Promise(resolve => {
+    const holder = corner.querySelector('.om-np-video');
+    holder.replaceChildren(Object.assign(document.createElement('div'), { className: 'yt-slot' }));
+    yt = await ytMake(YT, holder.firstChild);
+    return yt;
+  }
+  async function ytSpare() {
+    if (ytOther) return ytOther;
+    return ytOtherP ||= (async () => {
+      const YT = await ytApi();
+      const slot = Object.assign(document.createElement('div'), { className: 'yt-slot spare' });
+      corner.querySelector('.om-np-video').append(slot);
+      ytOther = await ytMake(YT, slot.appendChild(document.createElement('div')));
+      return ytOther;
+    })().finally(() => { ytOtherP = null; });
+  }
+  function ytMake(YT, box) {
+    if (box.className === 'yt-slot') box = box.appendChild(document.createElement('div'));
+    return new Promise(resolve => {
       const p = new YT.Player(box, {
         // Standard (not privacy-mode) host so your YouTube sign-in, and Premium, apply: no ads with Premium.
         width: '240', height: '135', host: 'https://www.youtube.com',
@@ -326,11 +346,57 @@
         events: {
           onReady: () => resolve(p),
           onError: () => { /* handled by ytCheck, which also counts failures */ },
-          onStateChange: e => { if (e.data === 0) ytLoad(ytPos + 1); if (e.data === 1) { heard(ytIds[ytPos]); try { yt.setVolume(cfg.volume ?? 60); } catch { /* ignore */ } } updateNow(); },
+          onStateChange: e => {
+            if (e.target !== yt) return; // the spare player's events don't drive the queue
+            if (e.data === 0 && !ytBusy) ytLoad(ytPos + 1);
+            if (e.data === 1) { heard(ytIds[ytPos]); if (!ytFading) try { yt.setVolume(cfg.volume ?? 60); } catch { /* ignore */ } }
+            updateNow();
+          },
         },
       });
     });
-    return yt;
+  }
+  const ytWaitPlaying = async (p, ms) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) {
+      try { if (p.getPlayerState() === 1) return true; if (p.getVideoData()?.errorCode) return false; } catch { /* loading */ }
+    }
+    return false;
+  };
+  // Play queue position i with a crossfade from what's playing now (equal-power curve, so the overlap
+  // doesn't dip or bulge in loudness). Falls back to a straight change if the spare can't start in time.
+  async function ytCross(i, secs = 3) {
+    if (!yt || !ytIds.length) return;
+    const old = yt;
+    let playing = false; try { playing = old.getPlayerState() === 1; } catch { /* not ready */ }
+    if (!CAN_CROSSFADE || !playing || ytBusy) { if (!ytBusy) ytLoad(i); return; }
+    ytBusy = true;
+    const pos = ((i % ytIds.length) + ytIds.length) % ytIds.length;
+    try {
+      const next = await ytSpare();
+      try { next.setVolume(0); next.unMute?.(); next.loadVideoById(ytIds[pos]); } catch { /* not ready */ }
+      if (!(await ytWaitPlaying(next, 9000)) || yt !== old) {
+        try { next.stopVideo(); } catch { /* ignore */ }
+        if (yt === old) { ytBusy = false; ytLoad(pos); }
+        return;
+      }
+      // Swap roles: the queue and the corner now follow the new song.
+      yt = next; ytOther = old; ytPos = pos; ytStuckSince = Date.now(); ytSkipped = 0;
+      const slots = [...corner.querySelectorAll('.om-np-video .yt-slot')];
+      for (const sl of slots) sl.classList.toggle('spare', !sl.contains(next.getIframe?.()));
+      heard(ytIds[ytPos]); updateNow();
+      ytFading = true;
+      const vol = cfg.volume ?? 60;
+      let from = vol; try { from = old.getVolume(); } catch { /* ignore */ }
+      const steps = Math.max(8, Math.round(secs * 1000 / 80));
+      for (let k = 1; k <= steps; k++) {
+        const f = k / steps, v = cfg.volume ?? vol;
+        try { next.setVolume(Math.round(v * Math.sin(f * Math.PI / 2))); } catch { /* ignore */ }
+        try { old.setVolume(Math.round(from * Math.cos(f * Math.PI / 2))); } catch { /* ignore */ }
+        await sleep(secs * 1000 / steps);
+      }
+      try { old.pauseVideo(); } catch { /* ignore */ }
+      try { old.setVolume(cfg.volume ?? vol); } catch { /* ignore */ }
+    } finally { ytFading = false; ytBusy = false; updateNow(); }
   }
   // OmniReader keeps its own queue (YouTube's playlist index goes to -1 after an error) and
   // skips videos that refuse to play when embedded (sign-in/bot checks, owner settings).
@@ -341,9 +407,9 @@
     ytStuckSince = Date.now();
     try { yt.loadVideoById(ytIds[ytPos]); } catch { /* player not ready */ }
   }
-  function ytQueue(ids) {
+  function ytQueue(ids, cross) {
     ytIds = ids; ytSkipped = 0; ytAuth = false; ytWidened = false;
-    ytLoad(0);
+    if (cross) ytCross(0, 3.5); else ytLoad(0);
     clearInterval(ytWatch);
     ytWatch = setInterval(ytCheck, 1500);
   }
@@ -351,6 +417,11 @@
     if (!st.playingMood || st.playingProvider !== 'youtube' || !yt) { clearInterval(ytWatch); return; }
     let state, err;
     try { state = yt.getPlayerState(); err = yt.getVideoData()?.errorCode; } catch { return; }
+    if (state === 1 && !ytBusy && CAN_CROSSFADE && ytIds.length > 1) {
+      let left = Infinity, dur = 0; try { dur = yt.getDuration(); left = dur - yt.getCurrentTime(); } catch { /* ignore */ }
+      if (dur > 30 && left < 4.5) { ytCross(ytPos + 1, 3.5); return; }
+    }
+    if (ytBusy) return;
     if (state === 1 || state === 2 || state === 3) { ytSkipped = 0; ytStuckSince = Date.now(); return; }
     if (state === 0) { ytLoad(ytPos + 1); return; }               // finished: next track
     if (err === 'auth') ytAuth = true;
@@ -429,7 +500,8 @@
         const player = await ytPlayer();
         const playing = player.getPlayerState?.() === 1;
         const same = playing && ids.length === ytIds.length && ids.every(i => ytIds.includes(i));
-        if (!same) {
+        if (!same && st.playingMood && playing && CAN_CROSSFADE) ytQueue(ids, true);
+        else if (!same) {
           if (st.playingMood && playing) await ytFade(player, Math.round(vol * 0.25));
           ytQueue(ids);
           if (st.playingMood) { await sleep(600); await ytFade(player, vol); } else player.setVolume(vol);
@@ -450,8 +522,8 @@
       if (!st.playingMood) { if (action === 'toggle') { st.manual = st.manual && !!st.mood; await playMood(st.mood || 'calm'); st.mood ||= 'calm'; } return; }
       if (p === 'youtube') {
         if (!yt) return;
-        if (action === 'next') ytLoad(ytPos + 1);
-        else if (action === 'prev') (yt.getCurrentTime?.() > 5 ? yt.seekTo(0, true) : ytLoad(ytPos - 1));
+        if (action === 'next') ytCross(ytPos + 1, 1.2);
+        else if (action === 'prev') (yt.getCurrentTime?.() > 5 ? yt.seekTo(0, true) : ytCross(ytPos - 1, 1.2));
         else if (action === 'toggle') { if (yt.getPlayerState() === 1) { yt.pauseVideo(); st.paused = true; } else { yt.playVideo(); st.paused = false; } }
       } else {
         if (action === 'next') await api('/me/player/next', { method: 'POST' });
@@ -482,7 +554,7 @@
   async function stopMusic() {
     const was = st.playingProvider;
     st.playingMood = null; st.playingProvider = null; st.now = null;
-    if (was === 'youtube' || yt) { try { yt?.pauseVideo(); } catch { /* not ready */ } }
+    if (was === 'youtube' || yt) { for (const pl of [yt, ytOther]) try { pl?.pauseVideo(); } catch { /* not ready */ } }
     if (was === 'spotify') { try { await api('/me/player/pause', { method: 'PUT' }); } catch { /* nothing playing */ } }
     renderCorner(); render();
   }
@@ -620,6 +692,8 @@
   #om-np .om-np-art .by{opacity:.8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #om-np .om-np-art .src{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#1ed760;margin-bottom:2px}
   #om-np .om-np-video iframe{width:240px;height:135px;border:0}
+  #om-np .om-np-video{position:relative;isolation:isolate}
+  #om-np .om-np-video .yt-slot.spare{position:absolute;inset:0;opacity:.01;pointer-events:none;z-index:-1}
   #om-np .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #om-np .a{opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #om-np a{color:inherit;text-decoration:none}
