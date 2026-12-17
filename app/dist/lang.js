@@ -337,6 +337,7 @@
 
   // In the reader: jump to the same chapter in the other language, at about the same place.
   const JUMP = 'omnireader:lang-jump';
+  const readerAsked = new Set();
   const scroller = () => { const v = document.querySelector('.reader-viewport'); return v && v.scrollHeight > v.clientHeight + 20 ? v : document.scrollingElement; };
   V()?.onPage(l => l.pathname.startsWith('/read/'), async main => {
     const [, , rawTitle, rawChapter] = location.pathname.split('/');
@@ -348,12 +349,12 @@
       let tries = 0; const t = setInterval(() => { const sc = scroller(); if (sc) sc.scrollTop = jump.fraction * (sc.scrollHeight - sc.clientHeight); if (++tries > 8) clearInterval(t); }, 600);
     }
     const old = document.querySelector('.om-lv.om-lv-reader');
-    if (!titleId || local(titleId) || old?.dataset.ch === chapterId || document.body.dataset.omLvr === chapterId) return;
+    // Page hooks run on every change to the page: ask the server once per chapter, even if it fails.
+    if (!titleId || local(titleId) || old?.dataset.ch === chapterId || readerAsked.has(chapterId)) return;
     old?.remove();
-    document.body.dataset.omLvr = chapterId;
+    readerAsked.add(chapterId);
     const v = await versionOf(titleId).catch(() => null);
-    delete document.body.dataset.omLvr;
-    if (!v || !location.pathname.includes(encodeURIComponent(chapterId)) || document.querySelector('.om-lv.om-lv-reader')) return;
+    if (!v || location.pathname.split('/')[3] !== rawChapter || document.querySelector('.om-lv.om-lv-reader')) return;
     document.body.insertAdjacentHTML('beforeend', switcher(v.lang, 'om-lv-reader'));
     const el = document.querySelector('.om-lv.om-lv-reader');
     el.dataset.ch = chapterId;
@@ -385,8 +386,9 @@
     if (!anchor) return;
     main.dataset.omJa = '1';
     let s = await getStatus(true);
+    if (!s) return; // leave the flag set: don't ask again on every page change
     delete main.dataset.omJa;
-    if (!s || main.querySelector('.om-ja')) return;
+    if (main.querySelector('.om-ja')) return;
     const box = document.createElement('section');
     box.className = 'settings-card om-ja';
     let poll = null;
