@@ -16,6 +16,18 @@ import type { DB } from './db';
 
 type Settings = { appId?: string; presence?: boolean; showTitles?: boolean; webhook?: string; chapterAlerts?: boolean; episodeAlerts?: boolean; bridgeUrl?: string; bridgeToken?: string };
 type Activity = { kind: 'reading' | 'watching'; title: string; detail?: string; titleId?: string; mediaId?: number; url?: string };
+// Profile status can't hide text behind a spoiler bar, so it shows the chapter or episode number but not its name.
+export function spoilerFree(detail: string): string | null {
+  const d = detail.trim();
+  const m = d.match(/(?:chapter|chap\.?|ch\.?)\s*([\d.]+)/i) || d.match(/^\s*([\d.]+)\b/);
+  if (m) return `Chapter ${m[1]}`;
+  const ep = d.match(/(?:episode|ep\.?)\s*(\d+)/i);
+  if (ep) return `Episode ${ep[1]}`;
+  const ja = d.match(/第\s*([\d.０-９]+)\s*[話章回]/);
+  if (ja) return `第${ja[1]}話`;
+  if (/^on stremio$/i.test(d)) return d;
+  return null;
+}
 const WEBHOOK = /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 
 export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) => boolean, onServer = false, relay: { address?: () => string | null; seen?: (address: string | undefined) => void } = {}) {
@@ -92,7 +104,7 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
     return {
       type: current.kind === 'watching' ? 3 : 0,
       details: show ? current.title.slice(0, 120) : current.kind === 'watching' ? 'Watching anime' : 'Reading manga',
-      ...(show && current.detail ? { state: current.detail.slice(0, 120) } : {}),
+      ...(show && current.detail && spoilerFree(current.detail) ? { state: spoilerFree(current.detail)!.slice(0, 120) } : {}),
       timestamps: { start: Math.floor(current.since / 1000) },
       assets: { large_image: image || 'omnireader', large_text: show ? current.title.slice(0, 120) : 'Sekai' },
       ...(show && link ? { buttons: [{ label: 'View on AniList', url: link }] } : {}),
@@ -155,6 +167,14 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
         color: 0x3db4f2, ...(content.image && /^https:\/\//.test(content.image) ? { thumbnail: { url: content.image } } : {}) }] }) }).catch(() => null);
     return !!r?.ok;
   }
+  // Chapter names can give the story away, so they go behind Discord spoiler bars: tap to reveal.
+  const hide = (text: string) => `||${text.replace(/\|/g, '¦').slice(0, 180)}||`;
+  function spoilerNames(chapters: { number?: number; title?: string }[]) {
+    const named = chapters.filter(c => c.title && !/^\s*(chapter|ch\.?|episode|ep\.?)?\s*[\d.]+\s*$/i.test(c.title));
+    const head = chapters.length > 1 ? `${chapters.length} new chapters are out.` : 'A new chapter is out.';
+    if (!named.length) return head;
+    return `${head}\n${named.slice(0, 8).map(c => `${c.number != null ? `Ch. ${c.number}: ` : ''}${hide(c.title!)}`).join('\n')}${named.length > 8 ? `\n…and ${named.length - 8} more` : ''}`;
+  }
   async function newChapters(uid: string, titleId: string, chapters: { number?: number; title?: string }[]) {
     const s = read();
     if (!s.webhook || s.chapterAlerts === false || !chapters.length) return;
@@ -163,8 +183,8 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
     const link: any = db.prepare('SELECT media_id FROM anilist_links WHERE user_id=? AND title_id=?').get(uid, titleId);
     const info = link ? await anilistInfo('MANGA', Number(link.media_id)) : { image: null, url: null };
     const nums = chapters.map(c => c.number).filter(n => n != null).sort((a, b) => Number(a) - Number(b));
-    await post({ title: `📖 ${t.title || 'New chapter'}: ${nums.length > 1 ? `chapters ${nums[0]}–${nums[nums.length - 1]}` : nums.length ? `chapter ${nums[0]}` : chapters[0].title || 'new chapter'}`,
-      description: chapters.length > 1 ? `${chapters.length} new chapters are out.` : chapters[0].title || 'A new chapter is out.', url: info.url || undefined, image: info.image || t.coverUrl });
+    await post({ title: `📖 ${t.title || 'New chapter'}: ${nums.length > 1 ? `chapters ${nums[0]}–${nums[nums.length - 1]}` : nums.length ? `chapter ${nums[0]}` : 'new chapter'}`,
+      description: spoilerNames(chapters), url: info.url || undefined, image: info.image || t.coverUrl });
   }
   // New episodes of shows you're watching, checked every 15 minutes from AniList's airing schedule.
   let lastEpisodeCheck = Math.floor(Date.now() / 1000);
