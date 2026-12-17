@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-17
+- The 文 button now always shows in manga chapters (while tap-to-look-up is on) and says what's missing if the dictionary or text reading isn't set up yet, instead of staying hidden.
 - **Cloudflare on a server:** sources behind Cloudflare checks failed on the server ("Cloudflare bypass currently disabled"), because the comic engine has no browser there. `sudo bash /opt/sekai/deploy/flaresolverr.sh` installs FlareSolverr, and the comic engine now uses it whenever it's running.
 
 ## 2026-12-15

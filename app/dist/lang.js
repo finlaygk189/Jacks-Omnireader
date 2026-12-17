@@ -266,13 +266,13 @@
     document.body.append(layer);
   }
   V()?.onPage(l => l.pathname.startsWith('/read/'), async () => {
-    if (document.querySelector('.om-scan')) return;
-    const s = await getStatus();
-    if (!s || s.dictionary.state !== 'ready' || document.querySelector('.om-scan')) return;
+    if (document.querySelector('.om-scan') || !tapOn()) return;
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'om-scan'; b.lang = 'ja'; b.title = 'Read Japanese text on the page'; b.textContent = '文';
     b.addEventListener('click', async () => {
       const st = await getStatus(true);
+      if (!st) { toast('Couldn\'t reach Sekai. Try again.'); return; }
+      if (st.dictionary.state !== 'ready') { toast(/downloading|building/.test(st.dictionary.state) ? 'The Japanese dictionary is still downloading. Try again in a minute.' : 'First download the Japanese dictionary: Settings → Japanese & Anki.'); return; }
       if (!st.ocr.ready) { toast(st.ocr.loading ? 'Text reading is still starting on the server. Try again in a minute.' : st.anki.server ? 'Text reading isn\'t installed on your server yet. See Settings → Japanese & Anki.' : 'Text reading runs on a Sekai server, not on this PC.'); return; }
       if (!pageImages().length) { toast('This works on manga pages. For novels, just tap a word.'); return; }
       scanMode();
