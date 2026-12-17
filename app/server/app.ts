@@ -304,7 +304,9 @@ export function createApp(options: AppOptions = {}) {
       '/api',
       rateLimit({
         windowMs: 60_000,
-        limit: 300,
+        // Sekai server mode: one signed-in person per copy, and a chapter whose source fails can make the
+        // reader look for other sources page by page, so allow much more than a PC shared on Wi-Fi.
+        limit: serverMode() ? 3000 : 300,
         skip: req => (req.method === 'GET' || req.method === 'HEAD') && req.path === '/media',
         standardHeaders: 'draft-8',
         legacyHeaders: false,
