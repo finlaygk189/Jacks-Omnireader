@@ -439,6 +439,9 @@ export class ComicRuntime {
         webUIEnabled: false,
         kcefEnabled: process.platform === 'win32' || process.env.OMNIREADER_COMIC_WEBVIEW === '1',
         extensionStores: [KEIYOUSHI_INDEX],
+        // Sekai: on a server there's no browser to get past Cloudflare checks, so use FlareSolverr when it's
+        // running (deploy/flaresolverr.sh puts it on 127.0.0.1:8191).
+        ...(await flareSolverr()),
       };
       writeFileSync(
         join(this.directory, 'state/server.conf'),
@@ -716,4 +719,11 @@ export async function boundedBytes(response: Response, maximum: number): Promise
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
+}
+
+/** Sekai: FlareSolverr settings for the comic engine, if FlareSolverr answers. */
+async function flareSolverr(): Promise<Record<string, unknown>> {
+  const url = (process.env.SEKAI_FLARESOLVERR_URL || 'http://127.0.0.1:8191').replace(/\/$/, '');
+  const ok = await fetch(url, { signal: AbortSignal.timeout(1500) }).then(r => r.ok, () => false);
+  return ok ? { flareSolverrEnabled: true, flareSolverrUrl: url, flareSolverrTimeout: 60, flareSolverrSessionName: 'sekai', flareSolverrSessionTtl: 15 } : {};
 }

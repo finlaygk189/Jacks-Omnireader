@@ -2,6 +2,9 @@
 
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
+## 2026-12-17
+- **Cloudflare on a server:** sources behind Cloudflare checks failed on the server ("Cloudflare bypass currently disabled"), because the comic engine has no browser there. `sudo bash /opt/sekai/deploy/flaresolverr.sh` installs FlareSolverr, and the comic engine now uses it whenever it's running.
+
 ## 2026-12-15
 - **English ⇄ 日本語:** a language switch on each series page and in the reader. Sekai finds the same series on a Japanese source (searching by its Japanese title from AniList), asks you to pick if it isn't sure, and remembers the pair. In the reader it opens the same chapter in the other language at about the same point, so you can peek at the English and flip back. Both versions share the AniList link.
 - **Text in manga:** in a chapter, tap 文 and draw a box round a speech bubble. The server reads the Japanese (manga-ocr, installed once with `sudo bash /opt/sekai/deploy/ocr.sh`) and you tap where a word starts to look it up and add it to Anki.

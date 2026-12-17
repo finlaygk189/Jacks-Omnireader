@@ -53,6 +53,14 @@ Sekai can run on a small server instead of your PC, for example Oracle Cloud's f
 
 The server updates itself from GitHub every night. Change the password with `cd /opt/sekai/app && DATA_DIR=/opt/sekai/data npm run password`. Discord status needs Sekai on your PC; everything else works on the server.
 
+### Sources behind Cloudflare (server)
+
+If a source fails on the server with Cloudflare errors, install FlareSolverr once; the comic engine uses it automatically:
+
+```
+sudo bash /opt/sekai/deploy/flaresolverr.sh
+```
+
 ### Japanese text in manga (optional)
 
 To look up words in manga pages, install text reading on the server once (about 10 minutes and 3 GB; friends' copies use it too):
