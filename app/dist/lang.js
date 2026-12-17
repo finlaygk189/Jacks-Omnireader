@@ -384,14 +384,23 @@
         const p = await partner(titleId, here.title?.title || '');
         if (!p?.other) { busy(el, false); return; }
         const want = v.lang === 'ja' ? 'en' : 'ja';
-        const there = await V().api(`/api/titles/${encodeURIComponent(p.other)}?language=${want}`);
-        const same = (there.chapters || []).filter(c => chapter && Number(c.number) === Number(chapter.number) && c.readable !== false)
-          .sort((a, c) => (c.language === want) - (a.language === want))[0];
-        if (!same) { toast(`Chapter ${chapter?.number ?? ''} isn't on the ${want === 'ja' ? 'Japanese' : 'English'} source yet.`); V().go(`/title/${encodeURIComponent(p.other)}`); return; }
+        const find = async id => {
+          const there = await V().api(`/api/titles/${encodeURIComponent(id)}?language=${want}`).catch(() => null);
+          return (there?.chapters || []).filter(c => chapter && Number(c.number) === Number(chapter.number) && c.readable !== false)
+            .sort((a, c) => (c.language === want) - (a.language === want))[0];
+        };
+        let target = p.other, same = await find(target);
+        // Not on the linked Japanese version (e.g. a raw site that starts at chapter 171): try the other Japanese versions for this chapter.
+        if (!same && want === 'ja') {
+          toast(`Looking for chapter ${chapter?.number} on your other Japanese sources…`);
+          const a = await V().api(`/api/lang/version?titleId=${encodeURIComponent(titleId)}&again=1`).catch(() => null);
+          for (const c of (a?.candidates || []).slice(0, 5)) { const hit = await find(c.id); if (hit) { target = c.id; same = hit; break; } }
+        }
+        if (!same) { toast(`Chapter ${chapter?.number ?? ''} isn't on your ${want === 'ja' ? 'Japanese' : 'English'} sources yet.`); V().go(`/title/${encodeURIComponent(p.other)}`); return; }
         const sc = scroller();
         sessionStorage.setItem(JUMP, JSON.stringify({ to: same.id, fraction: sc ? sc.scrollTop / Math.max(1, sc.scrollHeight - sc.clientHeight) : 0 }));
         el.remove();
-        V().go(`/read/${encodeURIComponent(p.other)}/${encodeURIComponent(same.id)}`);
+        V().go(`/read/${encodeURIComponent(target)}/${encodeURIComponent(same.id)}`);
       } catch (error) { toast(error.message); busy(el, false); }
     });
   });
