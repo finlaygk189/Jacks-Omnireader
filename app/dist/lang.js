@@ -483,6 +483,8 @@
           toast(`Looking for chapter ${chapter?.number} on your other Japanese sources…`);
           const a = await V().api(`/api/lang/version?titleId=${encodeURIComponent(titleId)}&again=1`).catch(() => null);
           for (const c of (a?.candidates || []).slice(0, 5)) { const hit = await find(c.id); if (hit) { target = c.id; same = hit; break; } }
+          // Remember it as another version of this series, so the library lists the series once.
+          if (same && a?.enId) V().api('/api/lang/version/also', { method: 'POST', body: { enId: a.enId, jaId: target } }).catch(() => {});
         }
         if (!same) { toast(`Chapter ${chapter?.number ?? ''} isn't on your ${want === 'ja' ? 'Japanese' : 'English'} sources yet.`); V().go(`/title/${encodeURIComponent(p.other)}`); return; }
         const sc = scroller();

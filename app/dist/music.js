@@ -411,7 +411,7 @@
     ytIds = ids; ytSkipped = 0; ytAuth = false; ytWidened = false;
     if (cross) ytCross(0, 3.5); else ytLoad(0);
     clearInterval(ytWatch);
-    ytWatch = setInterval(ytCheck, 1500);
+    ytWatch = setInterval(ytCheck, CAN_CROSSFADE ? 1500 : 500);
   }
   function ytCheck() {
     if (!st.playingMood || st.playingProvider !== 'youtube' || !yt) { clearInterval(ytWatch); return; }
@@ -420,6 +420,12 @@
     if (state === 1 && !ytBusy && CAN_CROSSFADE && ytIds.length > 1) {
       let left = Infinity, dur = 0; try { dur = yt.getDuration(); left = dur - yt.getCurrentTime(); } catch { /* ignore */ }
       if (dur > 30 && left < 4.5) { ytCross(ytPos + 1, 3.5); return; }
+    }
+    // iPhone/iPad: no second player and no volume control (iOS ignores it), so load the next song during the
+    // last second or so, which is nearly always silent anyway; the loading pause then mostly overlaps it.
+    if (state === 1 && !CAN_CROSSFADE && ytIds.length > 1) {
+      let left = Infinity, dur = 0; try { dur = yt.getDuration(); left = dur - yt.getCurrentTime(); } catch { /* ignore */ }
+      if (dur > 30 && left < 1.6) { ytLoad(ytPos + 1); return; }
     }
     if (ytBusy) return;
     if (state === 1 || state === 2 || state === 3) { ytSkipped = 0; ytStuckSince = Date.now(); return; }

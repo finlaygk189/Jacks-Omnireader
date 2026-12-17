@@ -944,7 +944,42 @@ export function createApp(options: AppOptions = {}) {
       if (error) next(error);
     });
   });
-  app.get('/api/library', (req, res) => res.json({ entries: getLibrary(db, req.user!.id) }));
+  // Sekai: Japanese versions of a series you also have in English (linked with the English | 日本語 switch, picked
+  // before, or fallen back to for a chapter) stay in your library for their progress, but aren't listed
+  // separately, so each series shows once. Older ones from before this was recorded are matched by name.
+  app.get('/api/library', (req, res) => {
+    const uid = req.user!.id, entries = getLibrary(db, uid);
+    const hidden = new Set<string>();
+    try {
+      const byId = new Map(entries.map((e: any) => [String(e.title?.id), e]));
+      const pairs = db.prepare('SELECT en_id, ja_id FROM jacks_lang_links WHERE user_id=? UNION SELECT en_id, ja_id FROM jacks_lang_also WHERE user_id=?').all(uid, uid) as any[];
+      const norm = (t: unknown) => String(t || '').toLowerCase().normalize('NFKC').replace(/[\s\p{P}\p{S}]+/gu, '');
+      const names = new Set<string>(), english = new Set<string>();
+      for (const { en_id, ja_id } of pairs) {
+        const en: any = byId.get(String(en_id));
+        if (!en || en_id === ja_id) continue;
+        english.add(String(en_id)); hidden.add(String(ja_id));
+        names.add(norm(en.title?.title));
+        const ja: any = byId.get(String(ja_id));
+        if (ja) names.add(norm(ja.title?.title));
+      }
+      names.delete('');
+      if (english.size) {
+        // Same AniList entry (linking shares it between versions) or the same name, on a Japanese source.
+        const media = new Map<string, number>();
+        for (const r of db.prepare('SELECT title_id, media_id FROM anilist_links WHERE user_id=?').all(uid) as any[]) media.set(String(r.title_id), Number(r.media_id));
+        const series = new Set([...english].map(id => media.get(id)).filter(Boolean));
+        const jaSources = new Set(readProviders(uid).filter((p: any) => p.language === 'ja').map((p: any) => p.id));
+        for (const e of entries as any[]) {
+          const id = String(e.title?.id);
+          if (english.has(id) || !jaSources.has(e.title?.providerId)) continue;
+          if (series.has(media.get(id)) || names.has(norm(e.title?.title))) hidden.add(id);
+        }
+      }
+      for (const id of english) hidden.delete(id);
+    } catch { /* tables not there yet */ }
+    res.json({ entries: hidden.size ? entries.filter((e: any) => !hidden.has(String(e.title?.id))) : entries });
+  });
   app.post('/api/library', (req, res) => {
     const input = z.object({ title: titleSchema, status: statusSchema.optional() }).parse(req.body);
     res.status(201).json({ entry: addLibrary(db, req.user!.id, input.title, input.status) });

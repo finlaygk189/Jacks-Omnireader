@@ -12,6 +12,10 @@ const parse = (v: string | null | undefined) => { try { return v ? JSON.parse(v)
 export function langVersionRoutes(db: DB, deps: Deps) {
   db.exec(`CREATE TABLE IF NOT EXISTS jacks_lang_links(user_id TEXT NOT NULL, en_id TEXT NOT NULL, ja_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(user_id, en_id))`);
   db.exec('CREATE INDEX IF NOT EXISTS jacks_lang_links_ja ON jacks_lang_links(user_id, ja_id)');
+  // Other versions you've read a series on (an earlier pick, or one the reader fell back to for a chapter),
+  // so the library can list the series once.
+  db.exec(`CREATE TABLE IF NOT EXISTS jacks_lang_also(user_id TEXT NOT NULL, en_id TEXT NOT NULL, ja_id TEXT NOT NULL, PRIMARY KEY(user_id, en_id, ja_id))`);
+  const also = (user: string, en: string, ja: string) => { if (en && ja && en !== ja) db.prepare('INSERT OR IGNORE INTO jacks_lang_also(user_id,en_id,ja_id) VALUES(?,?,?)').run(user, en, ja); };
   const router = Router();
   const uid = (req: Request) => req.user!.id;
   const native = new Map<number, { at: number; names: string[] }>();
@@ -68,6 +72,8 @@ export function langVersionRoutes(db: DB, deps: Deps) {
 
   const pairOf = (user: string, id: string) => db.prepare('SELECT en_id, ja_id FROM jacks_lang_links WHERE user_id=? AND (en_id=? OR ja_id=?)').get(user, id, id) as any;
   const save = (user: string, en: string, ja: string) => {
+    const before: any = db.prepare('SELECT ja_id FROM jacks_lang_links WHERE user_id=? AND en_id=?').get(user, en);
+    if (before && before.ja_id !== ja) also(user, en, before.ja_id);
     db.prepare('DELETE FROM jacks_lang_links WHERE user_id=? AND (en_id=? OR ja_id=?)').run(user, en, ja);
     db.prepare('INSERT INTO jacks_lang_links(user_id,en_id,ja_id,at) VALUES(?,?,?,?)').run(user, en, ja, Date.now());
     // One AniList entry for both versions, so reading either updates it.
@@ -108,9 +114,15 @@ export function langVersionRoutes(db: DB, deps: Deps) {
     if (lang === 'ja') save(user, otherId, titleId); else save(user, titleId, otherId);
     res.json({ ok: true });
   });
+  router.post('/also', (req, res) => {
+    const { enId, jaId } = z.object({ enId: z.string().min(3).max(500), jaId: z.string().min(3).max(500) }).parse(req.body);
+    also(uid(req), enId, jaId);
+    res.json({ ok: true });
+  });
   router.delete('/', (req, res) => {
     const id = z.string().min(3).max(500).parse(req.query.titleId);
     db.prepare('DELETE FROM jacks_lang_links WHERE user_id=? AND (en_id=? OR ja_id=?)').run(uid(req), id, id);
+    db.prepare('DELETE FROM jacks_lang_also WHERE user_id=? AND (en_id=? OR ja_id=?)').run(uid(req), id, id);
     res.json({ ok: true });
   });
   return router;
