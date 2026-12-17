@@ -42,7 +42,7 @@
     .om-ja-pop .tr{margin-top:6px}.om-ja-pop .tr small{color:var(--muted);font-size:11px}
     .om-ja-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1120;padding:9px 16px;border-radius:999px;background:var(--surface-raised);border:1px solid var(--border);font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
     body:not(:has(.reader-viewport)) .om-scan{display:none}
-    .om-scan{position:fixed;left:12px;bottom:calc(132px + env(safe-area-inset-bottom));z-index:1005;width:46px;height:46px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--accent);font-size:20px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.4);cursor:pointer;opacity:.9;padding:0;min-height:0}
+    .om-scan{position:fixed;left:12px;bottom:calc(var(--om-ja-base,calc(84px + env(safe-area-inset-bottom))) + 48px);z-index:1005;width:46px;height:46px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--accent);font-size:20px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.4);cursor:pointer;opacity:.9;padding:0;min-height:0}
     .om-scan-layer{position:fixed;inset:0;z-index:1050;cursor:crosshair;touch-action:none;background:rgba(0,0,0,.15)}
     .om-scan-layer .tip{position:absolute;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;padding:8px 10px 8px 16px;border-radius:999px;background:var(--surface);border:1px solid var(--border);font-size:13px;white-space:nowrap}
     .om-scan-layer .tip button{border:0;border-radius:999px;padding:5px 12px;background:var(--surface-raised);color:var(--text);font:inherit;cursor:pointer;min-height:0}
@@ -57,7 +57,7 @@
     .om-lv button.on{background:var(--accent-soft);color:var(--accent)}
     .om-lv button:disabled{opacity:.6}
     body:not(:has(.reader-viewport)) .om-lv.om-lv-reader{display:none}
-    .om-lv.om-lv-reader{position:fixed;left:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:1005;box-shadow:0 6px 20px rgba(0,0,0,.4);opacity:.85}
+    .om-lv.om-lv-reader{position:fixed;left:12px;bottom:var(--om-ja-base,calc(84px + env(safe-area-inset-bottom)));z-index:1005;box-shadow:0 6px 20px rgba(0,0,0,.4);opacity:.85}
     .om-lv-bg{position:fixed;inset:0;z-index:1110;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
     .om-lv-pick{width:min(520px,100%);max-height:80vh;overflow:auto;padding:18px;border:1px solid var(--border);border-radius:18px;background:var(--surface);color:var(--text)}
     .om-lv-pick h2{margin:0 0 6px;font-size:18px}.om-lv-pick p{color:var(--muted);font-size:13px;margin:0 0 12px}
@@ -493,6 +493,28 @@
     });
   });
 
+
+  // ---- keep 文 and English | 日本語 above the music player's now-playing card (same corner) ----
+  (() => {
+    let np = null, ro = null;
+    const place = () => {
+      const r = np && !np.classList.contains('om-hidden') ? np.getBoundingClientRect() : null;
+      const root = document.documentElement.style;
+      if (r && r.height) root.setProperty('--om-ja-base', `${Math.round(innerHeight - r.top + 10)}px`);
+      else root.removeProperty('--om-ja-base');
+    };
+    const watch = () => {
+      const el = document.getElementById('om-np');
+      if (!el || el === np) return;
+      np = el;
+      new MutationObserver(place).observe(np, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+      ro = window.ResizeObserver ? new ResizeObserver(place) : null; ro?.observe(np);
+      place();
+    };
+    addEventListener('resize', place);
+    new MutationObserver(watch).observe(document.body, { childList: true });
+    watch();
+  })();
 
   // ---- Settings → This server: use the PC's home internet for sources that block the server ----
   V()?.onPage(l => l.pathname === '/settings', async main => {
