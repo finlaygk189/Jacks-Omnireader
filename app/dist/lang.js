@@ -101,7 +101,8 @@
     const all = nodes.map(t => t.data).join('');
     const start = before + offset;
     const text = all.slice(start, start + 20);
-    const s = await getStatus();
+    let s = await getStatus();
+    if (s && s.dictionary.state !== 'ready') s = await getStatus(true);
     if (!s || s.dictionary.state !== 'ready') { toast('Download the Japanese dictionary in Settings → Japanese & Anki to look words up.'); return true; }
     const result = await V().api(`/api/lang/lookup?text=${encodeURIComponent(text)}`).catch(() => null);
     if (!result) return true;
@@ -176,7 +177,7 @@
   }, true);
   addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   addEventListener('popstate', close); addEventListener('hashchange', close);
-  addEventListener('scroll', () => { if (pop) close(); }, { capture: true, passive: true });
+  addEventListener('scroll', e => { if (pop && !pop.contains(e.target)) close(); }, { capture: true, passive: true });
 
 
 
@@ -236,7 +237,8 @@
     layer.innerHTML = '<div class="tip">Draw a box round the Japanese text <button type="button" data-x>Cancel</button></div><div class="box" hidden></div>';
     const box = layer.querySelector('.box');
     let start = null;
-    const done = () => layer.remove();
+    const done = () => { layer.remove(); removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') done(); };
     layer.addEventListener('pointerdown', e => {
       if (e.target.closest('[data-x]')) { done(); return; }
       start = { x: e.clientX, y: e.clientY }; layer.setPointerCapture(e.pointerId); box.hidden = false;
@@ -262,7 +264,7 @@
         ocrPopup(j.text, rect, { sentence: j.text, source: document.querySelector('.reader-heading, .reader-topbar h1, .reader-topbar strong')?.textContent?.trim() || '' });
       } catch (error) { done(); toast(error.message); }
     });
-    addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { done(); removeEventListener('keydown', esc); } });
+    addEventListener('keydown', onKey);
     document.body.append(layer);
   }
   V()?.onPage(l => l.pathname.startsWith('/read/'), async () => {
@@ -335,6 +337,7 @@
           const picked = await pick({ ...a, candidates: a.candidates }, main.querySelector('.title-hero h1')?.textContent || '');
           if (picked) {
             await V().api('/api/lang/version', { method: 'POST', body: { titleId: a.enId, otherId: picked } });
+            readerVersions.clear();
             V().go(`/title/${encodeURIComponent(picked)}`);
           }
         } catch (error) { toast(error.message); }
@@ -354,7 +357,7 @@
 
   // In the reader: jump to the same chapter in the other language, at about the same place.
   const JUMP = 'omnireader:lang-jump';
-  const readerAsked = new Set();
+  const readerVersions = new Map(); // titleId → answer (or null if it failed): one request per series per visit
   const scroller = () => { const v = document.querySelector('.reader-viewport'); return v && v.scrollHeight > v.clientHeight + 20 ? v : document.scrollingElement; };
   V()?.onPage(l => l.pathname.startsWith('/read/'), async main => {
     const [, , rawTitle, rawChapter] = location.pathname.split('/');
@@ -367,10 +370,10 @@
     }
     const old = document.querySelector('.om-lv.om-lv-reader');
     // Page hooks run on every change to the page: ask the server once per chapter, even if it fails.
-    if (!titleId || local(titleId) || old?.dataset.ch === chapterId || readerAsked.has(chapterId)) return;
+    if (!titleId || local(titleId) || old?.dataset.ch === chapterId) return;
     old?.remove();
-    readerAsked.add(chapterId);
-    const v = await versionOf(titleId).catch(() => null);
+    if (!readerVersions.has(titleId)) { readerVersions.set(titleId, undefined); readerVersions.set(titleId, await versionOf(titleId).catch(() => null)); }
+    const v = readerVersions.get(titleId);
     if (!v || location.pathname.split('/')[3] !== rawChapter || document.querySelector('.om-lv.om-lv-reader')) return;
     document.body.insertAdjacentHTML('beforeend', switcher(v.lang, 'om-lv-reader'));
     const el = document.querySelector('.om-lv.om-lv-reader');
@@ -379,7 +382,7 @@
       const b = e.target.closest('button[data-l]'); if (!b || b.classList.contains('on')) return;
       busy(el, true);
       try {
-        const here = await V().api(`/api/titles/${encodeURIComponent(titleId)}?background=1`);
+        const here = await V().api(`/api/titles/${encodeURIComponent(titleId)}?background=1&language=${v.lang}`);
         const chapter = (here.chapters || []).find(c => c.id === chapterId);
         const p = await partner(titleId, here.title?.title || '');
         if (!p?.other) { busy(el, false); return; }

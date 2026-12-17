@@ -45,7 +45,7 @@ export function langVersionRoutes(db: DB, deps: Deps) {
 
   async function search(user: string, lang: 'ja' | 'en', queries: string[]) {
     const providers = deps.readProviders(user).filter((p: any) => p.formats?.some((f: string) => f !== 'novel') &&
-      (lang === 'ja' ? (p.language === 'ja' || (p.enabled && (p.languages || []).includes('ja'))) : p.enabled && p.language === 'en'));
+      p.enabled !== false && (lang === 'ja' ? (p.language === 'ja' || (p.enabled && (p.languages || []).includes('ja'))) : p.enabled && p.language === 'en'));
     if (!providers.length) return { providers: 0, results: [] as any[] };
     const found = new Map<string, any>();
     // Japanese sources: search the Japanese title first; English: the English and romaji ones.
