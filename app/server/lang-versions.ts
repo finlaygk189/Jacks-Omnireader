@@ -45,7 +45,7 @@ export function langVersionRoutes(db: DB, deps: Deps) {
 
   async function search(user: string, lang: 'ja' | 'en', queries: string[]) {
     const providers = deps.readProviders(user).filter((p: any) => p.formats?.some((f: string) => f !== 'novel') &&
-      (lang === 'ja' ? (p.language === 'ja' || (p.languages || []).includes('ja')) : p.enabled && p.language === 'en'));
+      (lang === 'ja' ? (p.language === 'ja' || (p.enabled && (p.languages || []).includes('ja'))) : p.enabled && p.language === 'en'));
     if (!providers.length) return { providers: 0, results: [] as any[] };
     const found = new Map<string, any>();
     // Japanese sources: search the Japanese title first; English: the English and romaji ones.
@@ -57,12 +57,13 @@ export function langVersionRoutes(db: DB, deps: Deps) {
         for (const t of s.value.titles.slice(0, 8)) {
           const score = Math.min(...queries.map(q => titleRelevance(t, q)));
           const prev = found.get(t.id);
-          if (!prev || score < prev.score) found.set(t.id, { id: t.id, title: t.title, coverUrl: t.coverUrl || null, provider: providers[i].name, score });
+          if (!prev || score < prev.score) found.set(t.id, { id: t.id, title: t.title, coverUrl: t.coverUrl || null, provider: providers[i].name, score, own: providers[i].language === lang ? 0 : 1 });
         }
       });
       if ([...found.values()].some(r => r.score <= 1)) break;
     }
-    return { providers: providers.length, results: [...found.values()].sort((a, b) => a.score - b.score).slice(0, 12) };
+    // Same score: prefer sources in that language only (Shonen Jump+, Rawkuma) over many-language ones.
+    return { providers: providers.length, results: [...found.values()].sort((a, b) => a.score - b.score || a.own - b.own).slice(0, 12).map(({ own, ...r }) => r) };
   }
 
   const pairOf = (user: string, id: string) => db.prepare('SELECT en_id, ja_id FROM jacks_lang_links WHERE user_id=? AND (en_id=? OR ja_id=?)').get(user, id, id) as any;
@@ -80,6 +81,13 @@ export function langVersionRoutes(db: DB, deps: Deps) {
     const id = z.string().min(3).max(500).parse(req.query.titleId);
     const user = uid(req);
     const pair = pairOf(user, id);
+    // again=1: list the Japanese versions to pick a different one, whatever is linked now.
+    if (pair && req.query.again === '1') {
+      const { names: queries } = await names(user, pair.en_id);
+      const { providers, results } = await search(user, 'ja', queries);
+      res.json({ lang: pair.ja_id === id ? 'ja' : 'en', enId: pair.en_id, jaId: pair.ja_id, linked: true, want: 'ja', providers, candidates: results.filter(r => r.id !== pair.ja_id) });
+      return;
+    }
     if (pair) { res.json({ lang: pair.ja_id === id ? 'ja' : 'en', other: pair.ja_id === id ? pair.en_id : pair.ja_id, linked: true }); return; }
     const provider = deps.readProviders(user).find((p: any) => p.id === splitId(id).providerId);
     const lang = provider?.language === 'ja' ? 'ja' : 'en';

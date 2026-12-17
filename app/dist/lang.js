@@ -289,7 +289,7 @@
       const want = v.want === 'ja' ? 'Japanese' : 'English';
       bg.innerHTML = `<div class="om-lv-pick" role="dialog"><h2>Pick the ${want} version</h2>
         ${!v.providers ? `<p>${v.want === 'ja' ? 'You have no Japanese manga source yet. In Sources, set the extension language to Japanese (日本語), install one or two that have the series, then try again.' : 'You have no English sources turned on.'}</p>`
-          : v.candidates?.length ? `<p>Sekai wasn't sure which of these is <b>${esc(from)}</b>. Pick it and it'll remember.</p>${v.candidates.map((c, i) => `<button type="button" class="c" data-i="${i}">${c.coverUrl ? `<img src="${esc(c.coverUrl)}" alt="" loading="lazy">` : '<img alt="">'}<span>${esc(c.title)}<small>${esc(c.provider)}</small></span></button>`).join('')}`
+          : v.candidates?.length ? `<p>${v.enId ? `Pick the Japanese version of <b>${esc(from)}</b> to use from now on. If one source won't load pages, try another.` : `Sekai wasn't sure which of these is <b>${esc(from)}</b>. Pick it and it'll remember.`}</p>${v.candidates.map((c, i) => `<button type="button" class="c" data-i="${i}">${c.coverUrl ? `<img src="${esc(c.coverUrl)}" alt="" loading="lazy">` : '<img alt="">'}<span>${esc(c.title)}<small>${esc(c.provider)}</small></span></button>`).join('')}`
           : `<p>None of your ${want} sources have it. Try installing another ${want} source.</p>`}
         <button type="button" class="button button-outline x" data-x>Cancel</button></div>`;
       bg.addEventListener('click', async e => {
@@ -324,6 +324,23 @@
     if (!v || !actions.isConnected || actions.querySelector('.om-lv')) return;
     actions.insertAdjacentHTML('beforeend', switcher(v.lang));
     const el = actions.querySelector('.om-lv');
+    // Linked to the wrong one, or a source that won't load? Pick another Japanese version.
+    if (v.other) {
+      el.insertAdjacentHTML('beforeend', '<button type="button" data-again title="Choose a different Japanese version" aria-label="Choose a different Japanese version">⋯</button>');
+      el.querySelector('[data-again]').addEventListener('click', async e => {
+        e.stopPropagation(); busy(el, true);
+        try {
+          toast('Looking for Japanese versions…');
+          const a = await V().api(`/api/lang/version?titleId=${encodeURIComponent(titleId)}&again=1`);
+          const picked = await pick({ ...a, candidates: a.candidates }, main.querySelector('.title-hero h1')?.textContent || '');
+          if (picked) {
+            await V().api('/api/lang/version', { method: 'POST', body: { titleId: a.enId, otherId: picked } });
+            V().go(`/title/${encodeURIComponent(picked)}`);
+          }
+        } catch (error) { toast(error.message); }
+        busy(el, false);
+      });
+    }
     el.addEventListener('click', async e => {
       const b = e.target.closest('button[data-l]'); if (!b || b.classList.contains('on')) return;
       busy(el, true);
