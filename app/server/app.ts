@@ -566,8 +566,41 @@ export function createApp(options: AppOptions = {}) {
     await comics.savePreference(pathParam(req, 'id'), input.position, input.value, input.key);
     res.json({ ok: true });
   });
+  // Sekai: some sources (Cloudflare-protected or raw sites) refuse cover images. Fall back to the other-language
+  // version's cover, then the AniList cover, so library cards aren't blank.
+  const anilistCovers = new Map<number, { at: number; url: string | null }>();
+  async function fallbackCover(user: string, titleId: string): Promise<{ contentType: string; body: Buffer } | null> {
+    const q = (sql: string, ...a: string[]) => { try { return db.prepare(sql).all(...a) as any[]; } catch { return []; } };
+    const partners = q('SELECT ja_id AS id FROM jacks_lang_links WHERE user_id=? AND en_id=? UNION SELECT en_id AS id FROM jacks_lang_links WHERE user_id=? AND ja_id=?', user, titleId, user, titleId).map(r => String(r.id));
+    for (const other of partners) {
+      const m = /^(keiyoushi-[^:]+):(\d+)$/.exec(other);
+      if (!m) continue;
+      try { return await comics.media(m[1], m[2]); } catch { /* try the next one */ }
+    }
+    const media = Number(q('SELECT media_id FROM anilist_links WHERE user_id=? AND title_id=? UNION SELECT media_id FROM anilist_links WHERE user_id=? AND title_id IN (' + (partners.map(() => '?').join(',') || "''") + ')', user, titleId, user, ...partners)[0]?.media_id || 0);
+    if (!media) return null;
+    let hit = anilistCovers.get(media);
+    if (!hit || Date.now() - hit.at > 86400_000) {
+      const r = await fetch('https://graphql.anilist.co', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: 'query($id:Int){Media(id:$id){coverImage{large}}}', variables: { id: media } }), signal: AbortSignal.timeout(8000) }).catch(() => null);
+      const url = r?.ok ? (await r.json().catch(() => null))?.data?.Media?.coverImage?.large || null : null;
+      hit = { at: Date.now(), url: typeof url === 'string' && /^https:\/\/(s4\.anilist\.co|[a-z0-9.-]*anili\.st)\//.test(url) ? url : null };
+      anilistCovers.set(media, hit);
+    }
+    if (!hit.url) return null;
+    const img = await fetch(hit.url, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    const type = img?.headers.get('content-type') || '';
+    if (!img?.ok || !type.startsWith('image/')) return null;
+    return { contentType: type, body: Buffer.from(await img.arrayBuffer()) };
+  }
   app.get('/api/comics/media/:provider/:manga/cover', async (req, res) => {
-    const image = await comics.media(pathParam(req, 'provider'), pathParam(req, 'manga'));
+    const provider = pathParam(req, 'provider'), manga = pathParam(req, 'manga');
+    let image: { contentType: string; body: any } | null;
+    try { image = await comics.media(provider, manga); }
+    catch (error) {
+      image = await fallbackCover(req.user!.id, `${provider}:${manga}`).catch(() => null);
+      if (!image) throw error;
+    }
     res.type(image.contentType).set('Cache-Control', 'private, max-age=300').send(image.body);
   });
   app.get('/api/comics/media/:provider/:manga/:chapter/:page', async (req, res) => {
