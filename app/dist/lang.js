@@ -493,6 +493,33 @@
     });
   });
 
+
+  // ---- Settings → This server: use the PC's home internet for sources that block the server ----
+  V()?.onPage(l => l.pathname === '/settings', async main => {
+    const srv = main?.querySelector('.om-srv');
+    if (!srv || srv.parentElement.querySelector('.om-relay') || srv.dataset.omRelay) return;
+    srv.dataset.omRelay = '1';
+    let st = await V().api('/api/relay').catch(() => null);
+    if (!st || srv.parentElement.querySelector('.om-relay')) return;
+    const box = document.createElement('section');
+    box.className = 'settings-card om-relay';
+    const ago = ms => ms == null ? '' : ms < 90_000 ? 'just now' : `${Math.round(ms / 60_000)} min ago`;
+    const draw = (msg = '') => {
+      box.innerHTML = `<h2>Blocked sources</h2>
+        <p class="settings-description">Some manga sites (MangaFire, some raw sites) refuse servers outright. With this on, your server reaches sources through your PC's home internet whenever the PC is on with Sekai and Tailscale running and the bridge link pasted (Settings → Discord). When the PC is off, sources go back to connecting directly. Each switch restarts the comic engine, so reading pauses for about half a minute.</p>
+        <label class="ck"><input type="checkbox" data-relay ${st.enabled ? 'checked' : ''}> Use my PC's internet for manga sources</label>
+        <p class="st ${st.active ? 'ok' : st.error ? 'bad' : ''}">${st.active ? '● Going through your PC now' : st.enabled ? (st.pc?.seen < 60_000 ? (st.pc.reachable ? '● Your PC is ready: switching over…' : '● Your PC checked in but can\'t be reached on Tailscale') : '● Waiting for your PC') : 'Off: sources connect directly from the server'}${st.pc ? ` · PC last seen ${ago(st.pc.seen)}` : ''}${st.error ? ` · ${esc(st.error)}` : ''}</p>
+        <span class="st ok">${esc(msg)}</span>`;
+    };
+    draw();
+    box.addEventListener('change', async e => {
+      if (!e.target.matches('[data-relay]')) return;
+      try { await V().api('/api/relay', { method: 'PUT', body: { enabled: e.target.checked } }); st = await V().api('/api/relay'); draw('Saved'); }
+      catch (error) { draw(error.message); }
+    });
+    srv.after(box);
+  });
+
   // ---- Settings → Japanese & Anki ----
   V()?.onPage(l => l.pathname === '/settings', async main => {
     if (!main || main.querySelector('.om-ja') || main.dataset.omJa) return;

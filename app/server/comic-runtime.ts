@@ -14,6 +14,9 @@ export const COMIC_RUNTIME_VERSION = 'v2.4.2366';
 // ClassGraph treats JARs beside a directory named jre as system libraries and
 // excludes them from scanning. Keep application JARs in bin, as upstream does.
 export const COMIC_ENGINE_JAR = 'runtime/bin/server.jar';
+/** Sekai: SOCKS proxy for the comic engine (the PC relay), applied at its next start. */
+let comicRelay: { host: string; port: number; username: string; password: string } | null = null;
+export const setComicRelay = (proxy: typeof comicRelay) => { comicRelay = proxy; };
 export const KEIYOUSHI_INDEX =
   'https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb';
 const RELEASE = `https://github.com/Suwayomi/Suwayomi-Server/releases/download/${COMIC_RUNTIME_VERSION}/`;
@@ -441,7 +444,8 @@ export class ComicRuntime {
         extensionStores: [KEIYOUSHI_INDEX],
         // Sekai: on a server there's no browser to get past Cloudflare checks, so use FlareSolverr when it's
         // running (deploy/flaresolverr.sh puts it on 127.0.0.1:8191).
-        ...(await flareSolverr()),
+        // Sekai: through the PC's home internet when the relay is on (server/relay.ts); FlareSolverr otherwise.
+        ...(comicRelay ? { socksProxyEnabled: true, socksProxyVersion: 5, socksProxyHost: comicRelay.host, socksProxyPort: String(comicRelay.port), socksProxyUsername: comicRelay.username, socksProxyPassword: comicRelay.password } : await flareSolverr()),
       };
       writeFileSync(
         join(this.directory, 'state/server.conf'),

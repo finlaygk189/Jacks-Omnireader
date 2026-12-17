@@ -18,7 +18,7 @@ type Settings = { appId?: string; presence?: boolean; showTitles?: boolean; webh
 type Activity = { kind: 'reading' | 'watching'; title: string; detail?: string; titleId?: string; mediaId?: number; url?: string };
 const WEBHOOK = /^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 
-export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) => boolean, onServer = false) {
+export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) => boolean, onServer = false, relay: { address?: () => string | null; seen?: (address: string | undefined) => void } = {}) {
   const file = join(dataDir, 'discord.json');
   const read = (): Settings => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; } };
   const write = (v: Settings) => { writeFileSync(file + '.tmp', JSON.stringify(v), { mode: 0o600 }); renameSync(file + '.tmp', file); };
@@ -117,7 +117,8 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
     const s = read();
     if (onServer || !s.bridgeUrl || !s.bridgeToken) { if (remote) { remote = null; remoteKey = 'null'; void push(); } return; }
     try {
-      const r = await fetch(`${s.bridgeUrl}/api/discord/bridge`, { headers: { Authorization: `Bearer ${s.bridgeToken}` }, signal: AbortSignal.timeout(10_000) });
+      const offer = relay.address?.() || null; // this PC's relay for blocked manga sources (server/relay.ts)
+      const r = await fetch(`${s.bridgeUrl}/api/discord/bridge`, { headers: { Authorization: `Bearer ${s.bridgeToken}`, ...(offer ? { 'X-Sekai-Relay': offer } : {}) }, signal: AbortSignal.timeout(10_000) });
       if (r.status === 401) throw new Error('The server didn\'t accept the bridge link. Get a new one from the server.');
       if (!r.ok) throw new Error(`The server answered ${r.status}.`);
       const next = clean((await r.json()).activity);
@@ -244,6 +245,7 @@ export function discordRoutes(db: DB, dataDir: string, isLocal: (req: Request) =
     const key = bridgeKey(), given = String(req.get('authorization') || '').replace(/^Bearer /, '');
     if (!onServer || !key || given.length !== key.length || !timingSafeEqual(Buffer.from(given), Buffer.from(key))) { res.status(401).json({ error: { message: 'Bad key.' } }); return; }
     bridgeSeenAt = Date.now();
+    relay.seen?.(req.get('x-sekai-relay') || undefined);
     res.set('Cache-Control', 'no-store').json({ activity: await build() });
   });
   router.use((error: any, _req: Request, res: any, _next: any) => {

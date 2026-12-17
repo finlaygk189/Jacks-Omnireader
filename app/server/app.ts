@@ -19,6 +19,7 @@ import { steamRoutes } from './steam';
 import { traktRoutes } from './trakt';
 import { serverMode, sekaiInstance, installServerGate, installImport, installUpdater, buildExport } from './server-mode';
 import { discordRoutes } from './discord';
+import { pcRelay, serverRelay } from './relay';
 import { langRoutes } from './lang';
 import { langVersionRoutes } from './lang-versions';
 import { createRatingsService, preferLiveRating } from './ratings';
@@ -48,6 +49,7 @@ import {
 import { providers, getProvider as getCoreProvider, fetchProviderMedia, ProviderError } from './providers';
 import { ComicSources, extensionProviderId } from './comic-sources';
 import type { ComicConnection } from './comic-runtime';
+import { setComicRelay } from './comic-runtime';
 import { importBook } from './imports';
 import {
   DEFAULT_PREFERENCES,
@@ -395,7 +397,15 @@ export function createApp(options: AppOptions = {}) {
   // Jacks-Omnireader: Anime tab and per-profile stats.
   app.use('/api/anime', animeRoutes(db));
   app.use('/api/stats', statsRoutes(db));
-  const discord = discordRoutes(db, dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)), serverMode());
+  // Sekai: the PC can lend its home internet to the server's comic engine (server/relay.ts).
+  const pcRelayServer = serverMode() ? null : pcRelay(dataDir);
+  const relay = serverMode() ? serverRelay(dataDir, async proxy => {
+    setComicRelay(proxy);
+    if (comics.runtime.configured) await comics.restart();
+  }) : null;
+  if (relay) app.use('/api/relay', relay.router);
+  const discord = discordRoutes(db, dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req)), serverMode(),
+    { address: () => pcRelayServer?.address() ?? null, seen: address => relay?.seen(address) });
   app.use('/api/discord', discord.router);
   // Sekai: Japanese dictionary and Anki cards.
   app.use('/api/lang/version', langVersionRoutes(db, { getProvider, readProviders }));
@@ -434,7 +444,7 @@ export function createApp(options: AppOptions = {}) {
   });
   app.use('/api/games', steamRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req))));
   app.use('/api/trakt', traktRoutes(dataDir, req => loopback(req.socket.remoteAddress) && (!app.locals.phoneAccess || app.locals.phoneAccess.isLocalControl(req))));
-  app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); alLibrary.close(); discord.close(); langApi.close(); };
+  app.locals.jacksClose = () => { chapterUpdates.close(); backups.close(); alLibrary.close(); discord.close(); langApi.close(); relay?.close(); pcRelayServer?.close(); };
   app.get('/api/app-update', async (req, res) => {
     res.json({ ...await appUpdater.status(queryString(req, 'refresh') === '1'), canInstall: canManageSources(req.user!.id, req) && !!process.env.OMNIREADER_LAUNCH_TOKEN });
   });

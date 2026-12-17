@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-17
+- **Blocked sources through your PC:** sites that ban the server's address (MangaFire) can now be read through your PC's home internet. Turn on Settings → Blocked sources on the server; whenever the PC is on with Sekai, Tailscale and the bridge, the comic engine goes through a relay on the PC, and switches back to direct when the PC is off. The relay only listens on Tailscale, needs a key-derived password and only carries web traffic to public sites.
 - **Tap a bubble:** after 文, just tap inside a speech bubble and Sekai finds its edges (drawing a box still works for text over artwork). Buttons like 文 and the language switch now work while a word pop-up is open.
 - **Romaji, sentences and translation:** word pop-ups show the romaji under the reading, and the whole sentence (or speech bubble) with furigana on every word, its romaji and an English translation: DeepL if you add a free API key in Settings → Japanese & Anki, otherwise offline Argos Translate installed with text reading (`ocr.sh`). Readings come from kuromoji (new dependency).
 - **Kanji details:** tap a kanji under a word for its meanings, on and kun readings, stroke count, JLPT level and school grade (KANJIDIC2; tap Update dictionary to add it). Cards get a line per kanji too.

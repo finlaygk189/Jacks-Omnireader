@@ -61,6 +61,8 @@ If a source fails on the server with Cloudflare errors, install FlareSolverr onc
 sudo bash /opt/sekai/deploy/flaresolverr.sh
 ```
 
+Some sites (MangaFire, for example) ban server addresses outright, which FlareSolverr can't fix. For those, turn on **Settings → Blocked sources → Use my PC's internet for manga sources** on the server. Whenever your PC is on with Sekai and Tailscale running and the Discord bridge link pasted, the server's comic engine connects to sources through your PC (a SOCKS5 relay that listens only on your Tailscale address, needs a password derived from the bridge key, and only passes web traffic to public sites). When the PC goes off, the server switches back to connecting directly. Allow Sekai through Windows Firewall if asked.
+
 ### Japanese text in manga (optional)
 
 To look up words in manga pages, install text reading on the server once (about 10 minutes and 3 GB; friends' copies use it too):
