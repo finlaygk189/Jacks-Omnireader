@@ -13,6 +13,9 @@ import { timingSafeEqual } from 'node:crypto';
 import JSZip from 'jszip';
 import type { DB } from './db';
 import { deinflect, fits, toHiragana, isJapanese, type Candidate } from './lang-deinflect';
+import { romaji, sentenceRomaji } from './lang-romaji';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 
 const RELEASES = 'https://api.github.com/repos/scriptin/jmdict-simplified/releases/latest';
 const ANKI = 'http://127.0.0.1:8765';
@@ -24,13 +27,14 @@ const DEFAULTS: AnkiSettings = { deck: 'Sekai', model: 'Basic', front: 'Front', 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 
 /** Builds the dictionary database from jmdict-simplified's jmdict-eng JSON. */
-export function buildDictionary(file: string, json: any) {
+export function buildDictionary(file: string, json: any, kanjidic?: any) {
   rmSync(file, { force: true });
   const d = new DatabaseSync(file);
   d.exec(`PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
     CREATE TABLE entries(id INTEGER PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE forms(form TEXT NOT NULL, entry INTEGER NOT NULL, common INTEGER NOT NULL);
-    CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+    CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE kanji(c TEXT PRIMARY KEY, data TEXT NOT NULL);`);
   const putEntry = d.prepare('INSERT INTO entries(id,data) VALUES(?,?)');
   const putForm = d.prepare('INSERT INTO forms(form,entry,common) VALUES(?,?,?)');
   d.exec('BEGIN');
@@ -53,6 +57,20 @@ export function buildDictionary(file: string, json: any) {
   d.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('tags', JSON.stringify(json.tags || {}));
   d.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('version', String(json.dictDate || json.version || ''));
   d.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('count', String(count));
+  // KANJIDIC2 (jmdict-simplified's kanjidic2-en): meanings, readings, strokes, JLPT level and school grade.
+  let kanjiCount = 0;
+  const putKanji = d.prepare('INSERT OR REPLACE INTO kanji(c,data) VALUES(?,?)');
+  for (const k of kanjidic?.characters || []) {
+    const groups = k.readingMeaning?.groups || [];
+    const reads = (type: string) => groups.flatMap((g: any) => (g.readings || []).filter((r: any) => r.type === type).map((r: any) => r.value));
+    putKanji.run(k.literal, JSON.stringify({
+      m: groups.flatMap((g: any) => (g.meanings || []).filter((m: any) => m.lang === 'en').map((m: any) => m.value)).slice(0, 6),
+      on: reads('ja_on').slice(0, 4), kun: reads('ja_kun').slice(0, 4),
+      s: k.misc?.strokeCounts?.[0] ?? null, j: k.misc?.jlptLevel ?? null, g: k.misc?.grade ?? null, f: k.misc?.frequency ?? null,
+    }));
+    kanjiCount++;
+  }
+  d.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('kanji', String(kanjiCount));
   d.exec('COMMIT; CREATE INDEX forms_form ON forms(form);');
   d.close();
   return count;
@@ -86,7 +104,7 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
     const d = openDict();
     if (!d) return { state: install.state === 'idle' ? 'missing' : install.state, progress: install.progress, error: install.error || null };
     const meta = Object.fromEntries((d.prepare('SELECT key,value FROM meta').all() as any[]).filter(r => r.key !== 'tags').map(r => [r.key, r.value]));
-    return { state: install.state === 'idle' || install.state === 'error' ? 'ready' : install.state, progress: install.progress, entries: Number(meta.count || 0), version: meta.version || null, error: install.error || null };
+    return { state: install.state === 'idle' || install.state === 'error' ? 'ready' : install.state, progress: install.progress, entries: Number(meta.count || 0), kanji: Number(meta.kanji || 0), version: meta.version || null, error: install.error || null };
   };
   async function installDictionary() {
     install = { state: 'downloading', progress: 0 };
@@ -94,19 +112,25 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
       const release = await fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Sekai' }, signal: AbortSignal.timeout(20_000) }).then(r => r.ok ? r.json() : Promise.reject(new Error(`GitHub answered ${r.status}`)));
       const asset = (release.assets || []).find((a: any) => /^jmdict-eng-\d[^/]*\.json\.zip$/.test(a.name));
       if (!asset) throw new Error('No English JMdict file in the latest jmdict-simplified release.');
-      const response = await fetch(asset.browser_download_url, { headers: { 'User-Agent': 'Sekai' } });
-      if (!response.ok || !response.body) throw new Error(`Download failed (${response.status}).`);
-      const total = Number(response.headers.get('content-length')) || asset.size || 0;
-      const chunks: Uint8Array[] = []; let got = 0;
-      for await (const chunk of response.body as any) { chunks.push(chunk); got += chunk.length; install.progress = total ? Math.min(99, Math.round(got / total * 100)) : 0; }
+      const kanjiAsset = (release.assets || []).find((a: any) => /^kanjidic2-en-\d[^/]*\.json\.zip$/.test(a.name));
+      const total = (asset.size || 0) + (kanjiAsset?.size || 0);
+      let got = 0;
+      const download = async (a: any) => {
+        const response = await fetch(a.browser_download_url, { headers: { 'User-Agent': 'Sekai' } });
+        if (!response.ok || !response.body) throw new Error(`Download failed (${response.status}).`);
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of response.body as any) { chunks.push(chunk); got += chunk.length; install.progress = total ? Math.min(99, Math.round(got / total * 100)) : 0; }
+        const zip = await JSZip.loadAsync(Buffer.concat(chunks));
+        const name = Object.keys(zip.files).find(n => n.endsWith('.json'));
+        if (!name) throw new Error('The dictionary download had no JSON file in it.');
+        return JSON.parse(await zip.file(name)!.async('string'));
+      };
+      const kanjidic = kanjiAsset ? await download(kanjiAsset).catch(() => null) : null;
+      const json = await download(asset);
       install = { state: 'building', progress: 0 };
-      const zip = await JSZip.loadAsync(Buffer.concat(chunks));
-      const name = Object.keys(zip.files).find(n => n.endsWith('.json'));
-      if (!name) throw new Error('The dictionary download had no JSON file in it.');
-      const json = JSON.parse(await zip.file(name)!.async('string'));
       dict?.close(); dict = null;
       const tmp = dictFile + '.building';
-      buildDictionary(tmp, json);
+      buildDictionary(tmp, json, kanjidic);
       renameSync(tmp, dictFile);
       install = { state: 'idle', progress: 100 };
     } catch (error: any) {
@@ -115,7 +139,23 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
   }
 
   const label = (pos: string) => tags[pos] || pos;
-  function lookup(text: string) {
+  const kanjiOf = (word: string) => {
+    const d = openDict(); if (!d) return [];
+    let get: any; try { get = d.prepare('SELECT data FROM kanji WHERE c=?'); } catch { return []; } // dictionary from before kanji were added
+    return [...new Set([...word].filter(c => /[\u3400-\u9fff\uf900-\ufaff]/.test(c)))].map(c => { const row: any = get.get(c); return row ? { c, ...JSON.parse(row.data) } : null; }).filter(Boolean);
+  };
+  // Words already on cards: made in Sekai, or in your Sekai deck (sent by the PC with the Anki numbers).
+  let knownAt = 0, known = new Set<string>();
+  const knownWords = (user: string) => {
+    if (Date.now() - knownAt > 30_000) {
+      knownAt = Date.now();
+      let synced: string[] = []; try { synced = JSON.parse(readFileSync(statsFile, 'utf8')).known || []; } catch { /* none yet */ }
+      known = new Set(synced);
+    }
+    const mine = (db.prepare("SELECT DISTINCT word FROM jacks_anki_cards WHERE user_id=? AND status IN ('added','mobile','pending')").all(user) as any[]).map(r => r.word);
+    return new Set([...known, ...mine]);
+  };
+  function lookup(text: string, user?: string) {
     const d = openDict();
     if (!d) return null;
     const chars = [...text.replace(/^\s+/, '')].slice(0, 16);
@@ -152,9 +192,12 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
         // Show the spelling that was actually read (kanji if it was in kanji, else the first reading).
         const word = kanji.find((k: any) => k.text === r.term)?.text || (readings.some((k: any) => toHiragana(k.text) === toHiragana(r.term)) ? null : kanji[0]?.text) || null;
         const reading = (word ? readings.find((k: any) => !k.only || k.only.includes(word)) : readings.find((k: any) => toHiragana(k.text) === toHiragana(r.term))) || readings[0];
+        const shown = word || reading?.text;
+        const verb = r.data.s.some((s: any) => s.p.some((p: string) => /^v[15k]/.test(p)));
         return {
           id: r.id, len: r.len, common: r.common, reasons: r.reasons,
-          word: word || reading?.text, reading: word ? reading?.text : null,
+          word: shown, reading: word ? reading?.text : null, romaji: reading?.text ? romaji(reading.text, verb) : null,
+          kanji: word ? kanjiOf(word) : [], inAnki: user ? knownWords(user).has(shown) : false,
           other: [...kanji.map((k: any) => k.text), ...readings.map((k: any) => k.text)].filter(t => t !== (word || reading?.text) && t !== reading?.text).slice(0, 4),
           senses: r.data.s.slice(0, 6).map((s: any) => ({ pos: s.p.map(label), gloss: s.g, misc: s.m.map(label), info: s.i || null })),
         };
@@ -163,13 +206,47 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
   }
 
   // ---- Text in manga pages ----
-  let ocrState = { at: 0, ready: false, loading: false, error: null as string | null, installed: false };
+  let ocrState = { at: 0, ready: false, loading: false, error: null as string | null, installed: false, translate: false };
   async function ocrStatus() {
     if (Date.now() - ocrState.at < (ocrState.ready ? 60_000 : 8_000)) return ocrState;
     const r = await fetch(`${OCR}/health`, { signal: AbortSignal.timeout(1500) }).catch(() => null);
     const j: any = r?.ok ? await r.json().catch(() => null) : null;
-    ocrState = { at: Date.now(), installed: !!j, ready: !!j?.ready, loading: !!j && !j.ready && !j.error, error: j?.error || null };
+    ocrState = { at: Date.now(), installed: !!j, ready: !!j?.ready, loading: !!j && !j.ready && !j.error, error: j?.error || null, translate: !!j?.translate };
     return ocrState;
+  }
+
+  // ---- Whole sentences: readings and romaji (kuromoji), and a translation ----
+  let tokenizer: Promise<any> | null = null;
+  const tokens = () => tokenizer ||= new Promise((ok, no) => {
+    try {
+      const require = createRequire(import.meta.url);
+      const kuromoji = require('kuromoji');
+      kuromoji.builder({ dicPath: join(dirname(require.resolve('kuromoji/package.json')), 'dict') }).build((e: any, t: any) => e ? no(e) : ok(t));
+    } catch (error) { no(error); }
+  }).catch(error => { tokenizer = null; throw error; });
+  const translateFile = join(dataDir, 'translate.json');
+  const deeplKey = (): string => { try { return JSON.parse(readFileSync(translateFile, 'utf8')).deeplKey || ''; } catch { return ''; } };
+  const translations = new Map<string, { text: string; by: string }>();
+  async function translate(text: string) {
+    const hit = translations.get(text); if (hit) return hit;
+    let out: { text: string; by: string } | null = null;
+    const key = deeplKey();
+    if (key) {
+      const r = await fetch(`https://${key.endsWith(':fx') ? 'api-free' : 'api'}.deepl.com/v2/translate`, { method: 'POST', headers: { Authorization: `DeepL-Auth-Key ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: [text], source_lang: 'JA', target_lang: 'EN-GB' }), signal: AbortSignal.timeout(15_000) }).catch(() => null);
+      const j: any = r?.ok ? await r.json().catch(() => null) : null;
+      if (j?.translations?.[0]?.text) out = { text: j.translations[0].text, by: 'DeepL' };
+      else if (r && (r.status === 403 || r.status === 456)) throw new Error(r.status === 456 ? 'Your DeepL allowance for this month is used up.' : 'DeepL didn\'t accept the key.');
+    }
+    if (!out) {
+      const r = await fetch(`${OCR}/translate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }), signal: AbortSignal.timeout(60_000) }).catch(() => null);
+      const j: any = r ? await r.json().catch(() => ({})) : null;
+      if (r?.ok && j?.text) out = { text: j.text, by: 'Argos Translate (offline)' };
+      else throw new Error(j?.error || (onServer ? 'Translation isn\'t set up: add a DeepL key in Settings → Japanese & Anki, or update text reading on the server (sudo bash /opt/sekai/deploy/ocr.sh).' : 'Translation runs on your Sekai server, or add a DeepL key in Settings → Japanese & Anki.'));
+    }
+    if (translations.size > 500) translations.delete(translations.keys().next().value!);
+    translations.set(text, out);
+    return out;
   }
 
   // ---- Anki cards ----
@@ -178,7 +255,7 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
     const sentence = c.sentence ? esc(c.sentence).replace(bold, `<b>${bold}</b>`) : '';
     return {
       [s.front]: `<div style="font-size:2em">${esc(c.word)}</div>${sentence ? `<div style="font-size:1.15em;margin-top:.6em">${sentence}</div>` : ''}`,
-      [s.back]: `${c.reading ? `<div style="font-size:1.4em">${esc(c.reading)}</div>` : ''}<ol style="text-align:left;display:inline-block;margin:.5em 0">${c.meanings.slice(0, 4).map(m => `<li>${esc(m)}</li>`).join('')}</ol>${c.source ? `<div style="color:#888;font-size:.8em">${esc(c.source)}</div>` : ''}`,
+      [s.back]: `${c.reading ? `<div style="font-size:1.4em">${esc(c.reading)}</div><div style="color:#888">${esc(romaji(c.reading))}</div>` : ''}<ol style="text-align:left;display:inline-block;margin:.5em 0">${c.meanings.slice(0, 4).map(m => `<li>${esc(m)}</li>`).join('')}</ol>${kanjiOf(c.word).map((k: any) => `<div style="font-size:.9em;text-align:left">${esc(k.c)} ${esc(k.m.slice(0, 3).join(', '))}${k.on.length ? ` · ${esc(k.on.join('、'))}` : ''}${k.kun.length ? ` · ${esc(k.kun.join('、'))}` : ''}</div>`).join('')}${c.source ? `<div style="color:#888;font-size:.8em;margin-top:.4em">${esc(c.source)}</div>` : ''}`,
     };
   };
   const mobileUrl = (s: AnkiSettings, fields: Record<string, string>) => {
@@ -262,7 +339,18 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
       const decks = await anki('getDeckStats', { decks: [s.deck] }).catch(() => ({})) as Record<string, any>;
       const deck: any = Object.values(decks || {})[0] || null;
       const mature = await anki('findCards', { query: `deck:"${s.deck}" prop:ivl>=21` }).catch(() => []) as number[];
-      const stats = { at: Date.now(), deck: s.deck, days: byDay.slice(0, 120), deckCards: deck?.total_in_deck ?? null, newCards: deck?.new_count ?? null, due: (deck?.review_count ?? 0) + (deck?.learn_count ?? 0), mature: mature.length };
+      // The words on your Sekai-deck cards, so look-ups can say "in Anki".
+      const known: string[] = [];
+      const notes = await anki('findNotes', { query: `deck:"${s.deck}"` }).catch(() => []) as number[];
+      for (let i = 0; i < notes.length && known.length < 20000; i += 500) {
+        const info = await anki('notesInfo', { notes: notes.slice(i, i + 500) }).catch(() => []) as any[];
+        for (const n of info) {
+          const html = String(n.fields?.[s.front]?.value ?? (Object.values(n.fields || {})[0] as any)?.value ?? '');
+          const first = (html.match(/<div[^>]*>(.*?)<\/div>/i)?.[1] ?? html).replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim();
+          if (first && first.length <= 30) known.push(first);
+        }
+      }
+      const stats = { at: Date.now(), deck: s.deck, days: byDay.slice(0, 120), deckCards: deck?.total_in_deck ?? null, newCards: deck?.new_count ?? null, due: (deck?.review_count ?? 0) + (deck?.learn_count ?? 0), mature: mature.length, known };
       writeFileSync(statsFile, JSON.stringify(stats));
       let bridge: { bridgeUrl?: string; bridgeToken?: string } = {};
       try { bridge = JSON.parse(readFileSync(join(dataDir, 'discord.json'), 'utf8')); } catch { /* none */ }
@@ -279,7 +367,7 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
     const recent = (db.prepare('SELECT id, word, status, error, created_at, done_at FROM jacks_anki_cards WHERE user_id=? ORDER BY id DESC LIMIT 20').all(uid(req)) as any[]);
     const pending = Number((db.prepare("SELECT COUNT(*) n FROM jacks_anki_cards WHERE user_id=? AND status='pending'").get(uid(req)) as any).n);
     const o = await ocrStatus();
-    res.json({ dictionary: dictInfo(), ocr: { installed: o.installed, ready: o.ready, loading: o.loading, error: o.error }, anki: { settings: s, pending, recent, server: onServer, pc: onServer ? { seen: pcSeen ? Date.now() - pcSeen : null } : null, desktop: onServer ? null : ankiState } });
+    res.json({ dictionary: dictInfo(), ocr: { installed: o.installed, ready: o.ready, loading: o.loading, error: o.error }, translate: { deepl: !!deeplKey(), local: o.translate }, anki: { settings: s, pending, recent, server: onServer, pc: onServer ? { seen: pcSeen ? Date.now() - pcSeen : null } : null, desktop: onServer ? null : ankiState } });
   });
   router.post('/dictionary/install', (_req, res) => {
     if (install.state === 'downloading' || install.state === 'building') { res.json({ dictionary: dictInfo() }); return; }
@@ -288,7 +376,7 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
   });
   router.get('/lookup', (req, res) => {
     const text = String(req.query.text || '').slice(0, 40);
-    const result = lookup(text);
+    const result = lookup(text, uid(req));
     if (!result) { res.status(409).json({ error: { message: 'Download the Japanese dictionary first (Settings → Japanese & Anki).' } }); return; }
     if (req.query.count !== '0' && result.matched) count(uid(req), 'lookups');
     res.set('Cache-Control', 'private, max-age=3600').json(result);
@@ -330,9 +418,31 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
     count(uid(req), 'scans');
     res.json({ text: String(j.text || '').trim() });
   });
+  router.post('/sentence', async (req, res) => {
+    const { text } = z.object({ text: z.string().trim().min(1).max(500) }).parse(req.body);
+    let t: any;
+    try { t = await tokens(); } catch { res.status(503).json({ error: { message: 'Sentence readings need an update: run Update now in Settings → This server.' } }); return; }
+    const list = t.tokenize(text).map((k: any) => {
+      const reading = k.reading && k.reading !== '*' ? toHiragana(k.reading) : null;
+      const same = !reading || reading === toHiragana(k.surface_form);
+      return { s: k.surface_form, r: same ? null : reading, ro: romaji(reading || k.surface_form, k.pos === '動詞'), p: k.pos, b: k.basic_form !== '*' ? k.basic_form : null };
+    });
+    res.json({ tokens: list, romaji: sentenceRomaji(list.map((k: any) => ({ surface: k.s, reading: k.r || toHiragana(k.s), pos: k.p }))) });
+  });
+  router.post('/translate', async (req, res) => {
+    const { text } = z.object({ text: z.string().trim().min(1).max(800) }).parse(req.body);
+    try { res.json(await translate(text)); }
+    catch (error: any) { res.status(503).json({ error: { message: error.message } }); }
+  });
+  router.put('/translate/settings', (req, res) => {
+    const { deeplKey: key } = z.object({ deeplKey: z.string().trim().max(100) }).strict().parse(req.body);
+    if (key) writeFileSync(translateFile, JSON.stringify({ deeplKey: key }), { mode: 0o600 }); else rmSync(translateFile, { force: true });
+    translations.clear();
+    res.json({ deepl: !!key });
+  });
   router.get('/stats', (req, res) => {
     const user = uid(req);
-    let anki: any = null; try { anki = JSON.parse(readFileSync(statsFile, 'utf8')); } catch { /* none yet */ }
+    let anki: any = null; try { anki = JSON.parse(readFileSync(statsFile, 'utf8')); if (anki) { anki.knownWords = anki.known?.length || 0; delete anki.known; } } catch { /* none yet */ }
     const days = db.prepare('SELECT day, lookups, scans FROM jacks_lang_days WHERE user_id=? ORDER BY day DESC LIMIT 120').all(user);
     const added = db.prepare("SELECT strftime('%Y-%m-%d', created_at/1000, 'unixepoch', 'localtime') day, COUNT(*) n FROM jacks_anki_cards WHERE user_id=? AND status IN ('added','mobile','pending') GROUP BY day ORDER BY day DESC LIMIT 120").all(user);
     const totals: any = db.prepare("SELECT COUNT(*) cards FROM jacks_anki_cards WHERE user_id=? AND status IN ('added','mobile','pending')").get(user);
@@ -342,7 +452,7 @@ export function langRoutes(db: DB, dataDir: string, onServer: boolean) {
   // Server ⇄ PC (bridge key, open past the sign-in page).
   router.post('/anki/stats', (req, res) => {
     if (!bridgeOk(req)) { res.status(401).json({ error: { message: 'Bad key.' } }); return; }
-    const body = z.object({ at: z.number(), deck: z.string().max(100), days: z.array(z.tuple([z.string().max(10), z.number()])).max(400), deckCards: z.number().nullable(), newCards: z.number().nullable(), due: z.number(), mature: z.number() }).parse(req.body);
+    const body = z.object({ at: z.number(), deck: z.string().max(100), days: z.array(z.tuple([z.string().max(10), z.number()])).max(400), deckCards: z.number().nullable(), newCards: z.number().nullable(), due: z.number(), mature: z.number(), known: z.array(z.string().max(30)).max(20000).optional() }).parse(req.body);
     writeFileSync(statsFile, JSON.stringify(body));
     res.json({ ok: true });
   });

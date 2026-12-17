@@ -29,6 +29,17 @@
     .om-ja-pop .add{margin-left:auto;border:1px solid var(--accent);background:none;color:var(--accent);border-radius:999px;padding:5px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
     .om-ja-pop .add:disabled{opacity:.6;cursor:default}
     .om-ja-pop .none{color:var(--muted)}
+    .om-ja-pop .tag.a{color:var(--accent)}
+    .om-ja-pop .ro{font-size:12px;color:var(--muted);font-style:italic;margin-top:2px}
+    .om-ja-pop .kjs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+    .om-ja-pop .kj{border:1px solid var(--border);background:var(--surface-raised);color:var(--text);border-radius:8px;padding:2px 9px;font:inherit;font-size:16px;cursor:pointer;min-height:0}
+    .om-ja-pop .kj.on{border-color:var(--accent);color:var(--accent)}
+    .om-ja-pop .kjd{flex-basis:100%;font-size:13px;line-height:1.5}.om-ja-pop .kjd b{font-size:20px;margin-right:4px}.om-ja-pop .kjd small{display:block;color:var(--muted)}
+    .om-ja-pop .snt-b{margin-top:8px;font-size:12px}
+    .om-ja-pop .sntbox:not(:empty){border-top:1px solid var(--border);margin-top:8px;padding:8px 0}
+    .om-ja-pop .snt-l{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+    .om-ja-pop .snt{font-size:17px;line-height:2}.om-ja-pop .snt ruby{font-size:inherit;font-weight:400;line-height:inherit}.om-ja-pop .snt rt{font-size:10px;color:var(--muted)}
+    .om-ja-pop .tr{margin-top:6px}.om-ja-pop .tr small{color:var(--muted);font-size:11px}
     .om-ja-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1120;padding:9px 16px;border-radius:999px;background:var(--surface-raised);border:1px solid var(--border);font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
     body:not(:has(.reader-viewport)) .om-scan{display:none}
     .om-scan{position:fixed;left:12px;bottom:calc(132px + env(safe-area-inset-bottom));z-index:1005;width:46px;height:46px;border-radius:50%;border:1px solid var(--border);background:var(--surface);color:var(--accent);font-size:20px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.4);cursor:pointer;opacity:.9;padding:0;min-height:0}
@@ -123,14 +134,43 @@
     return true;
   }
 
+  const kanjiLine = k => `<b lang="ja">${esc(k.c)}</b> ${esc(k.m.slice(0, 4).join(', '))}${k.on.length ? ` · <span lang="ja">${esc(k.on.join('、'))}</span>` : ''}${k.kun.length ? ` · <span lang="ja">${esc(k.kun.join('、'))}</span>` : ''}<small>${[k.s ? `${k.s} strokes` : '', k.j ? `JLPT N${k.j}` : '', k.g ? (k.g <= 6 ? `grade ${k.g}` : 'secondary school') : ''].filter(Boolean).join(' · ')}</small>`;
   const entriesHtml = (result, surface) => result.results.length ? result.results.map((r, i) => `<div class="e">
       <div class="w">${r.reading ? `<ruby>${esc(r.word)}<rt>${esc(r.reading)}</rt></ruby>` : `<span class="kana">${esc(r.word)}</span>`}
-        ${r.common ? '<span class="tag c">common</span>' : ''}
-        <button type="button" class="add" data-i="${i}">${ios ? '+ AnkiMobile' : '+ Anki'}</button></div>
+        ${r.common ? '<span class="tag c">common</span>' : ''}${r.inAnki ? '<span class="tag a">✓ in Anki</span>' : ''}
+        <button type="button" class="add" data-i="${i}">${r.inAnki ? '+ again' : ios ? '+ AnkiMobile' : '+ Anki'}</button></div>
+      ${r.romaji ? `<div class="ro">${esc(r.romaji)}</div>` : ''}
       ${r.reasons.length ? `<div class="why">${esc(surface.slice(0, r.len))} ← ${esc(r.reasons.join(' + '))}</div>` : ''}
       <ol>${r.senses.map(s => `<li>${s.pos.length ? `<i>${esc(s.pos.join(', '))}</i>` : ''}${esc(s.gloss.join('; '))}${s.info ? ` <span class="why">(${esc(s.info)})</span>` : ''}</li>`).join('')}</ol>
+      ${r.kanji?.length ? `<div class="kjs">${r.kanji.map(k => `<button type="button" class="kj" lang="ja" data-kj="${esc(k.c)}">${esc(k.c)}</button>`).join('')}<div class="kjd" hidden></div></div>` : ''}
       ${r.other.length ? `<div class="other">Also written ${r.other.map(esc).join('、')}</div>` : ''}</div>`).join('')
     : '<div class="none">No dictionary entry for this.</div>';
+  // Kanji buttons under a word: tap one for its meaning, readings, strokes and level.
+  function bindKanji(box, current) {
+    box.addEventListener('click', e => {
+      const b = e.target.closest('button.kj'); if (!b) return;
+      e.stopPropagation();
+      const entry = b.closest('.e'), d = entry.querySelector('.kjd');
+      const r = current().result.results[[...box.querySelectorAll('.e')].indexOf(entry)];
+      const k = r?.kanji?.find(x => x.c === b.dataset.kj);
+      const open = !d.hidden && d.dataset.k === b.dataset.kj;
+      entry.querySelectorAll('.kj').forEach(x => x.classList.toggle('on', !open && x === b));
+      d.hidden = open || !k; d.dataset.k = b.dataset.kj; if (k) d.innerHTML = kanjiLine(k);
+    });
+  }
+  // The whole sentence: each word with its reading, the romaji, and a translation.
+  async function loadSentence(el, text) {
+    el.innerHTML = '<div class="snt-l">Sentence</div><div class="why">Reading…</div>';
+    const [read, tr] = [V().api('/api/lang/sentence', { method: 'POST', body: { text } }).catch(e => ({ error: e.message })), V().api('/api/lang/translate', { method: 'POST', body: { text } }).catch(e => ({ error: e.message }))];
+    const r = await read;
+    if (!el.isConnected) return;
+    el.innerHTML = `<div class="snt-l">Sentence</div>${r.error ? `<div class="why">${esc(r.error)}</div>` : `<div class="snt" lang="ja">${r.tokens.map(t => t.r ? `<ruby>${esc(t.s)}<rt>${esc(t.r)}</rt></ruby>` : esc(t.s)).join('')}</div><div class="ro">${esc(r.romaji)}</div>`}<div class="tr why">Translating…</div>`;
+    const t = await tr;
+    const box = el.querySelector('.tr'); if (!box) return;
+    box.className = t.error ? 'tr why' : 'tr';
+    box.innerHTML = t.error ? esc(t.error) : `${esc(t.text)} <small>${esc(t.by)}</small>`;
+    if (pop) place(pop._rect);
+  }
   // + Anki buttons: `current()` gives the result and context they belong to.
   function bindAdd(box, current) {
     box.addEventListener('click', async e => {
@@ -148,6 +188,7 @@
     });
   }
   function place(rect) {
+    pop._rect = rect;
     const w = pop.offsetWidth, h = pop.offsetHeight, vw = innerWidth, vh = innerHeight;
     pop.style.left = `${Math.max(10, Math.min(vw - w - 10, rect.left + rect.width / 2 - w / 2))}px`;
     pop.style.top = `${rect.bottom + 10 + h < vh - 80 ? rect.bottom + 10 : Math.max(10, rect.top - h - 10)}px`;
@@ -156,10 +197,12 @@
     close();
     pop = document.createElement('div');
     pop.className = 'om-ja-pop'; pop.setAttribute('role', 'dialog');
-    pop.innerHTML = entriesHtml(result, ctx.surface);
+    pop.innerHTML = entriesHtml(result, ctx.surface) + (ctx.sentence ? '<button type="button" class="text-link snt-b" data-snt>Show the whole sentence</button><div class="sntbox"></div>' : '');
     document.body.append(pop);
     place(rect);
     bindAdd(pop, () => ({ result, ctx }));
+    bindKanji(pop, () => ({ result }));
+    pop.querySelector('[data-snt]')?.addEventListener('click', e => { e.target.remove(); loadSentence(pop.querySelector('.sntbox'), ctx.sentence); });
   }
 
   document.addEventListener('click', e => {
@@ -210,7 +253,7 @@
     pop = document.createElement('div');
     pop.className = 'om-ja-pop'; pop.setAttribute('role', 'dialog');
     const chars = [...text];
-    pop.innerHTML = `<div class="ocr" lang="ja">${chars.map((c, i) => `<span data-c="${i}">${esc(c)}</span>`).join('')}</div><div class="hint">Tap where a word starts.</div><div class="res"></div>`;
+    pop.innerHTML = `<div class="ocr" lang="ja">${chars.map((c, i) => `<span data-c="${i}">${esc(c)}</span>`).join('')}</div><div class="hint">Tap where a word starts.</div><div class="sntbox"></div><div class="res"></div>`;
     document.body.append(pop);
     let state = { result: { results: [] }, ctx };
     const res = pop.querySelector('.res');
@@ -226,7 +269,9 @@
     };
     pop.addEventListener('click', e => { const c = e.target.closest('[data-c]'); if (c) at(Number(c.dataset.c)); });
     bindAdd(pop, () => state);
+    bindKanji(pop, () => state);
     place(rect);
+    loadSentence(pop.querySelector('.sntbox'), text);
     const first = chars.findIndex(c => JA.test(c));
     if (first >= 0) at(first);
   }
@@ -427,7 +472,7 @@
       box.innerHTML = `<h2>Japanese &amp; Anki</h2>
         <p class="settings-description">Tap a Japanese word in a novel or book to see its reading and meaning, and add it to Anki with the sentence you found it in.</p>
         <h3>Dictionary</h3>
-        ${d.state === 'ready' ? `<p class="st ok">● Ready: ${Number(d.entries).toLocaleString('en-GB')} words${d.version ? `, JMdict from ${esc(d.version)}` : ''}</p>`
+        ${d.state === 'ready' ? `<p class="st ok">● Ready: ${Number(d.entries).toLocaleString('en-GB')} words${d.kanji ? ` and ${Number(d.kanji).toLocaleString('en-GB')} kanji` : ''}${d.version ? `, JMdict from ${esc(d.version)}` : ''}</p>${d.kanji ? '' : '<p class="st">Tap <b>Update dictionary</b> to add kanji details (meanings, readings, strokes).</p>'}`
           : busy ? `<p class="st">${d.state === 'downloading' ? `Downloading… ${d.progress}%` : 'Building the dictionary… (a minute or so)'}</p><div class="bar"><i style="width:${d.state === 'downloading' ? d.progress : 100}%"></i></div>`
           : `<p class="st ${d.error ? 'bad' : ''}">${d.error ? `● ${esc(d.error)}` : 'Not downloaded yet.'}</p>`}
         <div class="row">${busy ? '' : `<button type="button" class="button ${d.state === 'ready' ? 'button-outline' : 'button-primary'}" data-dl>${d.state === 'ready' ? 'Update dictionary' : 'Download Japanese dictionary (about 20 MB)'}</button>`}
@@ -437,6 +482,11 @@
         <p class="settings-description">In a manga chapter, tap <b lang="ja">文</b> and draw a box round a speech bubble: Sekai reads the text (manga-ocr) so you can tap its words.</p>
         <p class="st ${s.ocr?.ready ? 'ok' : s.ocr?.error ? 'bad' : ''}">${s.ocr?.ready ? '● Ready' : s.ocr?.loading ? '● Starting (the first start downloads its model)…' : s.ocr?.error ? `● ${esc(s.ocr.error)}`
           : a.server ? 'Not installed. Install it once on the server: connect with SSH and run <code>sudo bash /opt/sekai/deploy/ocr.sh</code> (about 10 minutes and 3 GB; your friends\' copies use it too).' : 'This runs on your Sekai server rather than on this PC.'}</p>
+        <h3>Sentence translation</h3>
+        <p class="settings-description">Word pop-ups can show the whole sentence with readings, romaji and an English translation. ${s.translate?.deepl ? '' : 'For better translations, add a free DeepL API key (deepl.com/pro-api → DeepL API Free, 500,000 characters a month).'}</p>
+        <p class="st ${s.translate?.deepl || s.translate?.local ? 'ok' : ''}">${s.translate?.deepl ? '● Using DeepL' : s.translate?.local ? '● Using offline translation on your server (Argos Translate)' : a.server ? 'Not set up: add a DeepL key, or run <code>sudo bash /opt/sekai/deploy/ocr.sh</code> again on the server for offline translation.' : 'Not set up: add a DeepL key.'}</p>
+        <div class="row"><input type="password" data-deepl placeholder="${s.translate?.deepl ? 'DeepL key saved (paste a new one to replace)' : 'DeepL API key'}" autocomplete="off" style="flex:1;min-width:200px">
+          <button type="button" class="button button-outline" data-deepl-save>Save key</button>${s.translate?.deepl ? '<button type="button" class="text-link" data-deepl-rm>Remove</button>' : ''}</div>
         <h3>Anki cards</h3>
         <p class="settings-description">${ios ? 'On this iPhone, <b>+ AnkiMobile</b> opens the card in AnkiMobile to save. ' : ''}${a.server
           ? `${ios ? 'On a computer, cards' : 'Cards'} wait here until your PC collects them and adds them to Anki desktop: it needs Sekai and Anki open, the <b>AnkiConnect</b> add-on, and the bridge link from Settings → Discord pasted into the PC's Sekai. AnkiWeb sync then puts them on all your devices.`
@@ -470,6 +520,11 @@
           const body = Object.fromEntries([...box.querySelectorAll('[data-f]')].map(i => [i.dataset.f, i.value.trim()]));
           s.anki.settings = (await V().api('/api/lang/anki/settings', { method: 'PUT', body })).settings; draw('Saved');
         }
+        if (e.target.closest('[data-deepl-save]')) {
+          const key = box.querySelector('[data-deepl]').value.trim(); if (!key) return;
+          await V().api('/api/lang/translate/settings', { method: 'PUT', body: { deeplKey: key } }); s = await getStatus(true); draw('Key saved');
+        }
+        if (e.target.closest('[data-deepl-rm]')) { await V().api('/api/lang/translate/settings', { method: 'PUT', body: { deeplKey: '' } }); s = await getStatus(true); draw('Key removed'); }
         if (e.target.closest('[data-check]')) { draw('Checking…'); await V().api('/api/lang/anki/check', { method: 'POST' }); s = await getStatus(true); draw(); }
         if (e.target.closest('[data-retry]')) { await V().api('/api/lang/anki/retry', { method: 'POST' }); s = await getStatus(true); draw('Trying again'); }
       } catch (error) { draw(error.message, true); }

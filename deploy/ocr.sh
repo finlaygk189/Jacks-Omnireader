@@ -3,6 +3,7 @@
 # environment and runs it as the sekai-ocr service on 127.0.0.1:7331, shared by your Sekai and your friends'.
 #   sudo bash /opt/sekai/deploy/ocr.sh            install or update
 #   sudo bash /opt/sekai/deploy/ocr.sh remove     uninstall
+# Also installs offline Japanese → English translation (Argos Translate) for whole sentences.
 # Needs about 3 GB of disk (Python packages and the model) and about 1.5 GB of memory while running.
 set -euo pipefail
 DIR=/opt/sekai
@@ -29,7 +30,16 @@ runuser -u "$OWNER" -- "$OCR/venv/bin/pip" install -q --upgrade pip
 if [ "$(uname -m)" = "x86_64" ]; then
   runuser -u "$OWNER" -- "$OCR/venv/bin/pip" install -q torch --index-url https://download.pytorch.org/whl/cpu
 fi
-runuser -u "$OWNER" -- "$OCR/venv/bin/pip" install -q manga-ocr
+runuser -u "$OWNER" -- "$OCR/venv/bin/pip" install -q manga-ocr argostranslate
+
+say "Installing offline Japanese → English translation (about 100 MB)"
+runuser -u "$OWNER" -- env HOME="$(getent passwd "$OWNER" | cut -d: -f6)" "$OCR/venv/bin/python" - <<'PY' || echo "Translation model didn't install; Sekai can use a DeepL key instead."
+import argostranslate.package as p
+p.update_package_index()
+pkg = next(x for x in p.get_available_packages() if x.from_code == "ja" and x.to_code == "en")
+p.install_from_path(pkg.download())
+print("Installed", pkg)
+PY
 
 say "Starting the sekai-ocr service"
 cat > /etc/systemd/system/sekai-ocr.service <<UNIT
