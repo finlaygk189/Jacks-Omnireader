@@ -206,7 +206,9 @@
   }
 
   document.addEventListener('click', e => {
-    if (pop && !pop.contains(e.target)) { close(); e.stopPropagation(); e.preventDefault(); return; }
+    // A tap outside an open pop-up closes it. On the page itself it does nothing else (no page turn by accident);
+    // on a button (文, the language switch, the reader's own) the button still works.
+    if (pop && !pop.contains(e.target)) { close(); if (!e.target.closest?.('button, a, input, select, [role=button]')) { e.stopPropagation(); e.preventDefault(); } return; }
     if (pop || !tapOn() || e.button || e.ctrlKey || e.metaKey) return;
     const prose = e.target.closest?.('.reader-prose');
     if (!prose || e.target.closest('a, button, input')) return;
@@ -248,6 +250,39 @@
       draw(bitmap); return blob();
     }
   }
+  // Tap inside a speech bubble: flood-fill the white around the tap to find the bubble's edges.
+  async function bubbleAt(x, y) {
+    const img = pageImages().find(i => { const r = i.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
+    if (!img) return null;
+    const r = img.getBoundingClientRect();
+    const W = Math.min(img.naturalWidth, 900), H = Math.round(img.naturalHeight * W / img.naturalWidth);
+    const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+    const ctx2 = canvas.getContext('2d', { willReadFrequently: true });
+    let data;
+    try { ctx2.drawImage(img, 0, 0, W, H); data = ctx2.getImageData(0, 0, W, H).data; }
+    catch { ctx2.drawImage(await createImageBitmap(await (await fetch(img.currentSrc || img.src)).blob()), 0, 0, W, H); data = ctx2.getImageData(0, 0, W, H).data; }
+    const light = i => data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114 >= 170;
+    let sx = Math.round((x - r.left) / r.width * W), sy = Math.round((y - r.top) / r.height * H), seed = -1;
+    // Tapped on the lettering: start from the nearest white nearby.
+    for (let d = 0; d <= 14 && seed < 0; d++) for (let dy = -d; dy <= d && seed < 0; dy++) for (let dx = -d; dx <= d; dx++) {
+      const px = sx + dx, py = sy + dy;
+      if (px >= 0 && py >= 0 && px < W && py < H && light(py * W + px)) { seed = py * W + px; break; }
+    }
+    if (seed < 0) return null;
+    const seen = new Uint8Array(W * H), stack = [seed], limit = W * H * 0.3;
+    let n = 0, minX = W, minY = H, maxX = 0, maxY = 0;
+    seen[seed] = 1;
+    while (stack.length) {
+      const i = stack.pop(), px = i % W, py = (i - px) / W;
+      if (++n > limit) return null; // ran out into the page: not a bubble
+      if (px < minX) minX = px; if (px > maxX) maxX = px; if (py < minY) minY = py; if (py > maxY) maxY = py;
+      for (const j of [px > 0 ? i - 1 : -1, px < W - 1 ? i + 1 : -1, py > 0 ? i - W : -1, py < H - 1 ? i + W : -1])
+        if (j >= 0 && !seen[j] && light(j)) { seen[j] = 1; stack.push(j); }
+    }
+    if (n < 150 || maxX - minX < 12 || maxY - minY < 12) return null;
+    const k = r.width / W, pad = 3;
+    return new DOMRect(r.left + (minX - pad) * k, r.top + (minY - pad) * k, (maxX - minX + pad * 2) * k, (maxY - minY + pad * 2) * k);
+  }
   function ocrPopup(text, rect, ctx) {
     close();
     pop = document.createElement('div');
@@ -279,7 +314,7 @@
     if (document.querySelector('.om-scan-layer')) return;
     const layer = document.createElement('div');
     layer.className = 'om-scan-layer';
-    layer.innerHTML = '<div class="tip">Draw a box round the Japanese text <button type="button" data-x>Cancel</button></div><div class="box" hidden></div>';
+    layer.innerHTML = '<div class="tip">Tap a speech bubble, or draw a box round the text <button type="button" data-x>Cancel</button></div><div class="box" hidden></div>';
     const box = layer.querySelector('.box');
     let start = null;
     const done = () => { layer.remove(); removeEventListener('keydown', onKey); };
@@ -295,9 +330,14 @@
     });
     layer.addEventListener('pointerup', async e => {
       if (!start) return;
-      const rect = new DOMRect(Math.min(start.x, e.clientX), Math.min(start.y, e.clientY), Math.abs(e.clientX - start.x), Math.abs(e.clientY - start.y));
+      let rect = new DOMRect(Math.min(start.x, e.clientX), Math.min(start.y, e.clientY), Math.abs(e.clientX - start.x), Math.abs(e.clientY - start.y));
       start = null;
-      if (rect.width < 14 || rect.height < 14) { box.hidden = true; toast('Drag to draw a box round the text.'); return; }
+      if (rect.width < 14 || rect.height < 14) { // a tap: find the bubble around it
+        const found = await bubbleAt(e.clientX, e.clientY).catch(() => null);
+        if (!found) { box.hidden = true; toast('Couldn\'t find a bubble there. Draw a box round the text instead.'); return; }
+        rect = found;
+        Object.assign(box.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+      }
       layer.classList.add('busy'); layer.querySelector('.tip').textContent = 'Reading…';
       try {
         const image = await crop(rect);

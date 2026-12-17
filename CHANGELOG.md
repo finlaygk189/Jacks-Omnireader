@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-17
+- **Tap a bubble:** after 文, just tap inside a speech bubble and Sekai finds its edges (drawing a box still works for text over artwork). Buttons like 文 and the language switch now work while a word pop-up is open.
 - **Romaji, sentences and translation:** word pop-ups show the romaji under the reading, and the whole sentence (or speech bubble) with furigana on every word, its romaji and an English translation: DeepL if you add a free API key in Settings → Japanese & Anki, otherwise offline Argos Translate installed with text reading (`ocr.sh`). Readings come from kuromoji (new dependency).
 - **Kanji details:** tap a kanji under a word for its meanings, on and kun readings, stroke count, JLPT level and school grade (KANJIDIC2; tap Update dictionary to add it). Cards get a line per kanji too.
 - **Already in Anki:** words you've made cards for, or that are in your Sekai deck (the PC sends the list with your Anki numbers), show "✓ in Anki".
