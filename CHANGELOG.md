@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-17
+- **Fix: long-strip pages of different sizes didn't line up.** Webtoon chapters are often cut into slices of different heights, and with "Fit to height" or "Original resolution" each slice got its own width. In the vertical reader every page now gets the same width (the chapter's typical one).
 - **Fix: blank covers for Japanese and raw sources.** Some sites (Rawkuma, KLManga, Shonen Jump+) refuse to hand over cover images. When that happens Sekai now shows the cover from the series' other-language version, or failing that its AniList cover.
 - **Fix: 文 and English | 日本語 covered the music player.** While something is playing, they now sit just above the now-playing card instead of on top of it, and drop back down when it closes.
 - **Blocked sources through your PC:** sites that ban the server's address (MangaFire) can now be read through your PC's home internet. Turn on Settings → Blocked sources on the server; whenever the PC is on with Sekai, Tailscale and the bridge, the comic engine goes through a relay on the PC, and switches back to direct when the PC is off. The relay only listens on Tailscale, needs a key-derived password and only carries web traffic to public sites.
