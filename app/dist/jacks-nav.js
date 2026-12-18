@@ -18,7 +18,15 @@
     settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     sources: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
     more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    hub: '<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/>',
   };
+  // Hub: the start page on the same server (port 8000). Only on my own copy, reached at its
+  // Tailscale name with no port; friends' copies (own ports) and the PC (localhost) don't get it.
+  // To point it somewhere else: localStorage.setItem('sekai:hub-url', 'http://…').
+  const HUB = (() => {
+    try { const own = localStorage.getItem('sekai:hub-url'); if (own) return own; } catch { /* */ }
+    return location.hostname.endsWith('.ts.net') && !location.port ? `http://${location.hostname}:8000` : null;
+  })();
   // Sidebar: Home, Discover, Anime, YouTube, Friends, My library, Updates, Stats, Games.
   const TABS = [
     { id: 'anime', label: 'Anime', path: '/#/anime', after: '/discover' },
@@ -122,6 +130,12 @@
         const before = nav.querySelector(`.nav-item[href="${tab.after}"]`);
         if (before) before.after(a); else nav.appendChild(a);
       }
+      if (HUB && nav.classList.contains('main-nav') && !nav.querySelector('[data-om-hub]')) {
+        const a = document.createElement('a');
+        a.className = 'nav-item'; a.href = HUB; a.title = 'Hub'; a.dataset.omHub = '1';
+        a.innerHTML = `${icon('hub')}<span>Hub</span>`;
+        nav.appendChild(a);
+      }
       if (nav.classList.contains('mobile-nav') && !nav.querySelector('.om-more-btn')) {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'nav-item om-more-btn'; b.setAttribute('aria-label', 'More');
@@ -138,6 +152,7 @@
     ['friends', 'Friends', '/#/friends'], ['collection', 'My library', '/#/collection'], ['calendar', 'This week', '/#/calendar'], ['downloads', 'Offline', '/downloads'],
     ['sources', 'Sources', '/sources'], ['settings', 'Settings', '/settings'],
   ];
+  if (HUB) PHONE_MORE.push(['hub', 'Hub', HUB]);
   function moreBadge() {
     const n = PHONE_MORE.reduce((sum, [id]) => sum + (badges[id] || 0), 0);
     for (const b of document.querySelectorAll('.om-more-btn .om-badge')) { b.hidden = !n; b.textContent = n > 99 ? '99+' : String(n); }

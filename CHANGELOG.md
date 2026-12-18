@@ -2,6 +2,9 @@
 
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
+## 2026-12-18
+- **Hub button:** a Hub item at the bottom of the sidebar (and in More on iPhone) goes back to the hub start page on the server, where Yotei and Sekai sit side by side. It only appears on my own copy (opened at its Tailscale name), not friends' copies or the PC.
+
 ## 2026-12-17
 - **Each series shows once:** Japanese versions of a series you also have in English (the linked one, earlier picks, and ones the reader fell back to for a chapter) keep their progress but no longer appear as extra cards in your library and on the home page.
 - **Smoother song changes on iPhone:** iOS doesn't let pages change a player's volume, so instead of fading, the next song now loads during the last second or so of the current one, which is nearly always silent, so the pause between songs is much shorter.
