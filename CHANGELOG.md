@@ -3,6 +3,7 @@
 Changes in Sekai (formerly Jacks-Omnireader), newest first. The base is OmniReader 3.0.8 by TheProPizza.
 
 ## 2026-12-18
+- **Yotei sees your downtime:** Yotei (my week planner on the same server) can now show how much of each week went on reading, anime and Steam games. It reads a private summary from Sekai with a key Sekai keeps in `data/yotei-token`, which nothing else can use.
 - **Hub button:** a Hub item at the bottom of the sidebar (and in More on iPhone) goes back to the hub start page on the server, where Yotei and Sekai sit side by side. It only appears on my own copy (opened at its Tailscale name), not friends' copies or the PC.
 
 ## 2026-12-17

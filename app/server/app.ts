@@ -16,6 +16,7 @@ import { updatesRoutes } from './updates';
 import { backupRoutes } from './backups';
 import { librarySync } from './library-sync';
 import { steamRoutes } from './steam';
+import { yoteiSummary } from './yotei';
 import { traktRoutes } from './trakt';
 import { serverMode, sekaiInstance, installServerGate, installImport, installUpdater, buildExport } from './server-mode';
 import { discordRoutes } from './discord';
@@ -366,6 +367,8 @@ export function createApp(options: AppOptions = {}) {
     try { const selected = localProfile.select(id); res.json({ user: { id: selected?.id, name: 'Local library', email: '' } }); }
     catch (error) { res.status(409).json({ error: { message: (error as Error).message } }); }
   });
+  // Sekai: private week summary for Yotei, checked with the key in data/yotei-token (server/yotei.ts).
+  app.get('/api/yotei/summary', yoteiSummary(db, dataDir, () => localProfile.current()?.id));
   app.get('/api/auth/status', (req, res) => res.json({ user: req.user ?? null, setupRequired: false, registrationAllowed: false, bootstrapRequired: false }));
   app.all(['/api/auth/register', '/api/auth/login', '/api/auth/logout'], (_req, res) => res.sendStatus(404));
   const tracking=createAniList(db,dataDir,production,origin,allowLan,req=>canManageSources(req.user!.id,req) && (app.locals.phoneAccess ? app.locals.phoneAccess.isLocalControl(req) : loopback(req.socket.remoteAddress) && ['localhost','127.0.0.1','[::1]'].includes(req.hostname)));

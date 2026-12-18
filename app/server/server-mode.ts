@@ -61,7 +61,7 @@ export function installServerGate(app: Express, dataDir: string) {
   app.use(cookieParser());
   const attempts = new Map<string, { n: number; at: number }>();
   const open = (req: Request) =>
-    req.path === '/sekai-login' || req.path === '/api/health' || req.path === '/api/discord/bridge' || req.path === '/api/lang/anki/pending' || req.path === '/api/lang/anki/delivered' || req.path === '/api/lang/anki/stats' || req.path === '/manifest.webmanifest' ||
+    req.path === '/sekai-login' || req.path === '/api/health' || req.path === '/api/yotei/summary' || req.path === '/api/discord/bridge' || req.path === '/api/lang/anki/pending' || req.path === '/api/lang/anki/delivered' || req.path === '/api/lang/anki/stats' || req.path === '/manifest.webmanifest' ||
     req.path === '/icon.svg' || req.path.startsWith('/icons/');
   app.post('/sekai-login', express.urlencoded({ extended: false, limit: '4kb' }), (req, res) => {
     const s = readSecrets(dataDir);
